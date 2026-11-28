@@ -1,12 +1,12 @@
 # Arbitrage
 
-> For what Arbitrage does and how to use it, see [DESCRIPTION.md](DESCRIPTION.md), which is also the CurseForge page.
+> [DESCRIPTION.md](DESCRIPTION.md) explains what Arbitrage does and how to use it. It is also the CurseForge page.
 
-A World of Warcraft: Forever addon with an optional companion. The companion uploads the addon's saved scans, the
+Arbitrage is a World of Warcraft: Forever addon with an optional companion app. The companion uploads the addon's saved scans, the
 Worker merges them with TradeSkillMaster data, and the companion writes the result into an `Arbitrage_Data` addon that
 Arbitrage reads at login.
 
-## Project Structure
+## Project structure
 
 ```text
 Arbitrage.toc        addon manifest
@@ -37,12 +37,12 @@ one spec with `busted tests/Keys_spec.lua`.
 ## Releasing
 
 Add a matching version section to `CHANGELOG.md` and push a `vX.Y.Z` tag for stable or `vX.Y.Z-beta.N` for a beta.
-The workflow ships only the parts that changed, per `.github/filters.yml`. The first beta compares to the last stable
+The workflow ships only the parts that changed, as listed in `.github/filters.yml`. The first beta compares to the last stable
 tag; later betas compare to the preceding beta for that version, even one tagged on a branch that later landed on
 `main` by rebase. Stable tags always compare to the preceding stable tag, even if a beta is on the same commit. Beta tags
 never deploy the production Worker.
-For a `.pkgmeta`-only addon change, add `### Addon` release notes if it should ship to CurseForge.
+For a `.pkgmeta`-only addon change, add `### Addon` release notes if you want it to ship to CurseForge.
 
 Addon betas appear on the same CurseForge project. Testers can set **Arbitrage → Release Type → Beta** in CurseForge or
 use the specific file link. In the Companion tray, **Settings → Receive Beta Updates** opts into the beta update feed.
-For a change that needs both, announce the beta after CurseForge approves the file and the Companion offers the update.
+When a change needs both, announce the beta after CurseForge approves the file and the Companion offers the update.

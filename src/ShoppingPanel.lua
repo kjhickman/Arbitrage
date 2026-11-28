@@ -120,8 +120,8 @@ local FORGOTTEN_MESSAGE = "No character on this realm knows these recipes any mo
 local UNLEARNED_MESSAGE = "Recipe not learned. Learn it before crafting."
 local TOTAL_EXPLANATION = (
   "At each material's %s price, the cheapest listing in your latest scan, or a vendor's "
-  .. "price when lower. Buying many can cost more than the cheapest listing; Refresh Prices at the Auction House "
-  .. "counts every listing they take."
+  .. "price when lower. Buying many can cost more than the cheapest listing. Refresh Prices at the Auction House "
+  .. "counts every listing you'd need to buy."
 ):format(ns.Terminology.current.label)
 local REFRESH_LABEL = "Refresh Prices"
 local REFRESH_EXPLANATION = ("Refreshes the %s prices of every ingredient. Your own auctions are excluded."):format(
@@ -129,7 +129,7 @@ local REFRESH_EXPLANATION = ("Refreshes the %s prices of every ingredient. Your 
 )
 local RECHOOSE_LABEL = "Re-choose make/buy"
 local HIDE_FINISHED_LABEL = "Hide what you have"
-local HIDE_FINISHED_EXPLANATION = "Leaves out the materials you have all you need of, and those you make that "
+local HIDE_FINISHED_EXPLANATION = "Leaves out materials you already have enough of, and ones you make that "
   .. "need no more crafts."
 local EVERYTHING_MESSAGE = "You have everything your list needs."
 -- The minimap's mail envelope, which marks a material bought and waiting in your mailbox.
@@ -511,8 +511,8 @@ local function CreateMaterialList(parent)
     {
       label = "Have",
       width = 60,
-      explanation = "How many are in your bags and banks, and bought and waiting in your mailbox, which an "
-        .. "envelope marks.",
+      explanation = "How many are in your bags and banks, plus any you bought that are waiting in your mailbox "
+        .. "(marked with an envelope).",
     },
     {
       label = "Cost",

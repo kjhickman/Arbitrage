@@ -258,7 +258,7 @@ function ns.Config.RegisterOptionsPanel()
     category,
     RegisterSetting(category, "tooltipDetails", Settings.VarType.String, "Pricing Details"),
     CreateDetailsOptions,
-    ("Controls when tooltips add when a scan last listed the item and the materials for %s and %s. Never keeps tooltips to the price lines."):format(
+    ("Controls when tooltips also show when a scan last listed the item and the materials behind %s and %s. Never shows only the price lines."):format(
       ns.Terminology.typicalCraftCost.label,
       ns.Terminology.currentCraftCost.label
     )

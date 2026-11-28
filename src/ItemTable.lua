@@ -119,8 +119,8 @@ local RESIZE_HANDLE_WIDTH = 9
 local GRIP_COLOR = { 1, 1, 1, 0.8 }
 local COLUMNS_ATLAS = "questlog-icon-setting"
 local COLUMNS_TITLE = "Columns"
-local COLUMNS_EXPLANATION = "Choose which columns show. Drag a column's header to move it, and the edge between "
-  .. "two headers to resize the columns either side."
+local COLUMNS_EXPLANATION = "Choose which columns show. Drag a column's header to move it, or drag the edge "
+  .. "between two headers to resize the columns on either side."
 local NO_ROOM = "Not enough room. Hide or narrow another column first."
 -- Lua numbers hold integers exactly up to 2^53.
 local MAX_EXACT = 2 ^ 53

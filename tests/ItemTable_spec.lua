@@ -409,7 +409,7 @@ describe("ItemTable", function()
       components.columnsButton.scripts.OnEnter(components.columnsButton)
       assert.are.same({
         "Columns",
-        "Choose which columns show. Drag a column's header to move it, and the edge between two headers to resize the columns either side.",
+        "Choose which columns show. Drag a column's header to move it, or drag the edge between two headers to resize the columns on either side.",
       }, { unpack(harness.tooltipLines, #harness.tooltipLines - 1) })
     end)
 
