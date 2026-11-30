@@ -7,7 +7,7 @@ use arbitrage_shared::{DayFile, DbKey, Latest, RETAINED_DAYS};
 
 use super::pricing::Priced;
 
-const DAY_SECONDS: u64 = 86_400;
+pub const DAY_SECONDS: u64 = 86_400;
 
 /// A day number, as the addon counts days, as its UTC date.
 pub fn iso_date(day: u64) -> String {

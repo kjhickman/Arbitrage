@@ -4,6 +4,7 @@ mod auth;
 mod collector;
 mod companion;
 pub mod market;
+mod prices;
 pub mod region;
 pub mod sync;
 pub mod tsm;

@@ -1,3 +1,4 @@
+use arbitrage_shared::PayloadError;
 use serde::Deserialize;
 use worker::{Env, Method, Request, RequestInit, Response, Result, RouteContext, Router};
 
@@ -53,7 +54,17 @@ async fn sync(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
         Ok(pair) => pair,
         Err(response) => return Ok(response),
     };
-    crate::sync::sync(&ctx.env, &account, body).await
+    match arbitrage_shared::sync::Request::from_json(&body) {
+        Ok(request) => crate::prices::sync(&ctx.env, account.as_str(), request).await,
+        // Companions that upload scans speak schema 4 until they update. Once logs show none, the
+        // schema 4 sync can go.
+        Err(PayloadError::UnsupportedSchema(Some(4))) => {
+            worker::console_log!("Schema 4 sync");
+            crate::sync::sync(&ctx.env, &account, body).await
+        }
+        Err(PayloadError::UnsupportedSchema(_)) => Response::error("Unprocessable Entity", 422),
+        Err(PayloadError::Syntax | PayloadError::Malformed) => Response::error("Bad Request", 400),
+    }
 }
 
 async fn upload_scan(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {

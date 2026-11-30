@@ -122,7 +122,7 @@ pub struct Response {
 #[serde(deny_unknown_fields)]
 pub struct MarketResponse {
     pub market: MarketId,
-    /// Finished days it lacked, oldest first.
+    /// Finished days it lacked, newest first.
     pub days: Vec<DayFile>,
     pub today: Option<Versioned<DayFile>>,
     pub latest: Option<Versioned<Latest>>,
