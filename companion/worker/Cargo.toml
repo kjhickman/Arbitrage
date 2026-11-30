@@ -19,7 +19,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["allo
 getrandom = { version = "0.2.16", default-features = false }
 semver.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 subtle.workspace = true
 wasm-bindgen = "0.2.105"
