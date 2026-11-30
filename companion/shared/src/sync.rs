@@ -108,11 +108,14 @@ impl Request {
 }
 
 /// Response body for `POST /v1/auth/battlenet/attempts/:id/sync`, listing only what changed.
+///
+/// The companion reads its files as `D`ays, `L`atest and `S`ales; the Worker sends them on as the
+/// JSON it stored, without reading them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Response {
-    pub markets: Vec<MarketResponse>,
-    pub regions: Vec<RegionResponse>,
+pub struct Response<D = DayFile, L = Latest, S = Sales> {
+    pub markets: Vec<MarketResponse<D, L>>,
+    pub regions: Vec<RegionResponse<S>>,
     /// Whether the Worker left out files it had no room for, so the companion asks again.
     pub more: bool,
 }
@@ -120,20 +123,20 @@ pub struct Response {
 /// What changed in a market since what the companion holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MarketResponse {
+pub struct MarketResponse<D = DayFile, L = Latest> {
     pub market: MarketId,
     /// Finished days it lacked, newest first.
-    pub days: Vec<DayFile>,
-    pub today: Option<Versioned<DayFile>>,
-    pub latest: Option<Versioned<Latest>>,
+    pub days: Vec<D>,
+    pub today: Option<Versioned<D>>,
+    pub latest: Option<Versioned<L>>,
 }
 
 /// A region's sales, when they changed since what the companion holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RegionResponse {
+pub struct RegionResponse<S = Sales> {
     pub region: Region,
-    pub sales: Versioned<Sales>,
+    pub sales: Versioned<S>,
 }
 
 /// A file that changes, and the version the companion sends back once it holds it.

@@ -8,7 +8,7 @@ use arbitrage_shared::{
     RETAINED_DAYS,
     sync::{MarketResponse, RegionResponse, Request, Response, Versioned},
 };
-use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
 use worker::{Bucket, Conditional, Env, Result};
 
 use crate::collector::{self, BUCKET, houses, market_files::DAY_SECONDS};
@@ -79,13 +79,14 @@ pub async fn sync(env: &Env, account: &str, mut request: Request) -> Result<work
 }
 
 /// Reads a file, unless it's missing, the companion holds it at version `held`, or the response
-/// has no room left for it.
-async fn read<T: DeserializeOwned>(
+/// has no room left for it. The file is sent on as the Collector stored it, since reading it
+/// would take far more memory and time than copying it.
+async fn read(
     bucket: &Bucket,
     key: String,
     held: Option<&str>,
     room: &mut Room,
-) -> Result<Option<Versioned<T>>> {
+) -> Result<Option<Versioned<Box<RawValue>>>> {
     if room.full {
         return Ok(None);
     }
