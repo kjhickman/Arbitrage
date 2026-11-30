@@ -1,17 +1,13 @@
-//! The files a market's prices live in: today's running totals, each finished UTC day's totals,
-//! and the newest snapshot's lowest Buyouts.
+//! Adds each snapshot to its market's files: today's running totals, each finished UTC day's
+//! totals, and the newest snapshot's lowest Buyouts.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use arbitrage_shared::DbKey;
-use serde::{Deserialize, Serialize};
+use arbitrage_shared::{DayFile, DbKey, Latest, RETAINED_DAYS};
 
 use super::pricing::Priced;
 
 const DAY_SECONDS: u64 = 86_400;
-/// Finished days kept before today. The addon's market value window runs from the day fourteen
-/// days ago through today.
-const RETAINED_DAYS: u64 = 14;
 
 /// A day number, as the addon counts days, as its UTC date.
 pub fn iso_date(day: u64) -> String {
@@ -19,54 +15,6 @@ pub fn iso_date(day: u64) -> String {
         .ok()
         .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
         .map_or_else(|| day.to_string(), |time| time.date_naive().to_string())
-}
-
-/// A key's totals over the day's snapshots, `(last_seen, seen, market_value, buyout, quantity)`,
-/// written as a list so a market's tens of thousands of keys stay small. `last_seen` is the newest
-/// snapshot that listed it and `seen` how many did; each of those listed a market value, a lowest
-/// Buyout, and a quantity, which the rest add up.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Totals(pub u64, pub u64, pub u64, pub u64, pub u64);
-
-/// A UTC day's snapshots, added up per key.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DayFile {
-    pub day: u64,
-    /// The snapshots it holds, by Unix time.
-    pub snapshots: BTreeSet<u64>,
-    pub items: BTreeMap<DbKey, Totals>,
-}
-
-impl DayFile {
-    fn new(day: u64) -> Self {
-        Self {
-            day,
-            ..Self::default()
-        }
-    }
-
-    /// Adds a snapshot it doesn't hold yet, so a retried snapshot counts once.
-    fn add(&mut self, at: u64, snapshot: &BTreeMap<DbKey, Priced>) {
-        if !self.snapshots.insert(at) {
-            return;
-        }
-        for (key, priced) in snapshot {
-            let totals = self.items.entry(key.clone()).or_default();
-            totals.0 = totals.0.max(at);
-            totals.1 += 1;
-            totals.2 += priced.market_value;
-            totals.3 += priced.buyout;
-            totals.4 += priced.quantity;
-        }
-    }
-}
-
-/// The newest snapshot's lowest Buyout per key. A key it doesn't list wasn't listed.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct Latest {
-    pub at: u64,
-    pub prices: BTreeMap<DbKey, u64>,
 }
 
 /// The writes one snapshot makes to a market's files.
@@ -92,8 +40,13 @@ pub fn add_snapshot(
     let (finished, mut today) = match today {
         Some(today) if today.day == day => (None, today),
         Some(today) if today.day > day => return None,
-        Some(today) => (Some(today), DayFile::new(day)),
-        None => (None, DayFile::new(day)),
+        finished => (
+            finished,
+            DayFile {
+                day,
+                ..DayFile::default()
+            },
+        ),
     };
     let expired = finished.as_ref().map_or_else(Vec::new, |finished| {
         (finished.day.saturating_sub(RETAINED_DAYS)..day.saturating_sub(RETAINED_DAYS)).collect()
@@ -109,7 +62,17 @@ pub fn add_snapshot(
                 .map(|(key, priced)| (key.clone(), priced.buyout))
                 .collect(),
         });
-    today.add(at, snapshot);
+    // A snapshot today already holds was retried, so it counts once.
+    if today.snapshots.insert(at) {
+        for (key, priced) in snapshot {
+            let totals = today.items.entry(key.clone()).or_default();
+            totals.0 = totals.0.max(at);
+            totals.1 += 1;
+            totals.2 += priced.market_value;
+            totals.3 += priced.buyout;
+            totals.4 += priced.quantity;
+        }
+    }
 
     Some(Update {
         finished,
@@ -123,9 +86,9 @@ pub fn add_snapshot(
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use arbitrage_shared::DbKey;
+    use arbitrage_shared::{DayFile, DbKey, Latest, Totals};
 
-    use super::{DayFile, Latest, Totals, add_snapshot, iso_date};
+    use super::{add_snapshot, iso_date};
     use crate::collector::pricing::Priced;
 
     const DAY: u64 = 86_400;
@@ -238,7 +201,7 @@ mod tests {
     #[test]
     fn a_snapshot_from_before_today_is_too_late() {
         assert_eq!(
-            add_snapshot(Some(DayFile::new(D + 1)), D * DAY, &BTreeMap::new()),
+            add_snapshot(Some(day_with(D + 1, 0)), D * DAY, &BTreeMap::new()),
             None
         );
     }
@@ -257,18 +220,6 @@ mod tests {
             update.today.snapshots,
             BTreeSet::from([D * DAY + 3_600, D * DAY + 7_200])
         );
-    }
-
-    #[test]
-    fn files_keep_totals_as_short_lists() {
-        let day = day_with(D, D * DAY + 60);
-        let json = serde_json::to_string(&day).unwrap();
-
-        assert_eq!(
-            json,
-            r#"{"day":20787,"snapshots":[1795996860],"items":{"2589":[1795996860,1,12,10,40]}}"#
-        );
-        assert_eq!(serde_json::from_str::<DayFile>(&json).unwrap(), day);
     }
 
     #[test]

@@ -3,23 +3,12 @@
 
 use std::collections::BTreeMap;
 
-use arbitrage_shared::{ItemId, Timestamp};
-use serde::Serialize;
+use arbitrage_shared::{Sales, Timestamp};
 
 use super::{
     ParseError, REGION_HEADER, is_random_suffix, non_empty_lines, parse_copper, parse_csv_row,
     parse_item_id, parse_non_negative_f64,
 };
-
-/// A region's sales, as each item's `[avgSalePrice, saleRate, soldPerDay]`.
-///
-/// They're the average price it sells for in copper, the share of its auctions that sell, and the
-/// units sold a day, both rates in the thousandths TSM publishes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Sales {
-    pub at: Timestamp,
-    pub items: BTreeMap<ItemId, [u64; 3]>,
-}
 
 /// Reads a region `items.csv`, leaving out items nothing is known to sell and gear that rolls
 /// random enchants, whose figures blend every enchant.
@@ -94,9 +83,9 @@ fn parse_thousandths(text: &str) -> Result<u64, ParseError> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use arbitrage_shared::{ItemId, Timestamp};
+    use arbitrage_shared::{ItemId, Sales, Timestamp};
 
-    use super::{Sales, parse};
+    use super::parse;
     use crate::tsm::ParseError;
 
     const HEADER: &str =
@@ -146,18 +135,6 @@ mod tests {
                 "786,Other,53,49,40,0.8,1,2026-11-12T09:51:09Z\n"
             )),
             Err(ParseError::Timestamp)
-        );
-    }
-
-    #[test]
-    fn sales_are_written_by_item_id() {
-        let sales = Sales {
-            at: Timestamp::new(1_794_473_469).unwrap(),
-            items: BTreeMap::from([(ItemId::new(785).unwrap(), [40, 887, 1_554_024])]),
-        };
-        assert_eq!(
-            serde_json::to_string(&sales).unwrap(),
-            r#"{"at":1794473469,"items":{"785":[40,887,1554024]}}"#
         );
     }
 }

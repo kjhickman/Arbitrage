@@ -5,108 +5,77 @@
 //! house serves which ruleset and faction came from matching each house's lowest prices against
 //! TSM's labeled realm files.
 
-use arbitrage_shared::Faction;
+use arbitrage_shared::{Faction, MarketId, Region, Ruleset};
 
 use super::market_files::iso_date;
 
 /// The Normal ruleset's ID, which every house is polled through.
 const URL_RULESET: u16 = 2;
 
-const ALLIANCE: Option<Faction> = Some(Faction::Alliance);
-const HORDE: Option<Faction> = Some(Faction::Horde);
-const BLACKWATER: Option<Faction> = None;
-
-/// Every house a region lists: its ID, the ruleset it serves when known, and the faction whose
-/// market it is. Blackwater houses serve both factions and take a larger cut, so the addon doesn't
-/// price them. 112, 115 and 118 have been empty everywhere since launch; a Blizzard forum post
-/// says they're Hardcore, which no region lists as a ruleset yet.
-const HOUSES: [(u16, Option<&str>, Option<Faction>); 15] = [
-    (110, Some("pvp"), ALLIANCE),
-    (111, Some("normal"), ALLIANCE),
-    (112, None, None),
-    (113, Some("pvp"), HORDE),
-    (114, Some("normal"), HORDE),
-    (115, None, None),
-    (116, Some("pvp"), BLACKWATER),
-    (117, Some("normal"), BLACKWATER),
-    (118, None, None),
-    (119, Some("roleplay"), ALLIANCE),
-    (120, Some("roleplay"), HORDE),
-    (121, Some("roleplay"), BLACKWATER),
-    (123, Some("roleplay-pvp"), ALLIANCE),
-    (124, Some("roleplay-pvp"), HORDE),
-    (125, Some("roleplay-pvp"), BLACKWATER),
-];
-
-const ALL_RULESETS: &[&str] = &["normal", "pvp", "roleplay", "roleplay-pvp"];
-const NORMAL_AND_PVP: &[&str] = &["normal", "pvp"];
-
-#[derive(Debug, Clone, Copy)]
-pub struct Region {
-    pub slug: &'static str,
-    rulesets: &'static [&'static str],
-}
-
-pub const REGIONS: [Region; 4] = [
-    Region {
-        slug: "us",
-        rulesets: ALL_RULESETS,
-    },
-    Region {
-        slug: "eu",
-        rulesets: ALL_RULESETS,
-    },
-    Region {
-        slug: "kr",
-        rulesets: NORMAL_AND_PVP,
-    },
-    Region {
-        slug: "tw",
-        rulesets: NORMAL_AND_PVP,
-    },
+/// Every house a region lists: its ID, the ruleset it serves when known, and the faction it
+/// serves. Blackwater houses serve both factions and take a larger cut, so the addon doesn't price
+/// them. 112, 115 and 118 have been empty everywhere since launch; a Blizzard forum post says
+/// they're Hardcore, which no region lists as a ruleset yet.
+const HOUSES: [(u16, Option<Ruleset>, Faction); 15] = [
+    (110, Some(Ruleset::Pvp), Faction::Alliance),
+    (111, Some(Ruleset::Normal), Faction::Alliance),
+    (112, None, Faction::Unknown),
+    (113, Some(Ruleset::Pvp), Faction::Horde),
+    (114, Some(Ruleset::Normal), Faction::Horde),
+    (115, None, Faction::Unknown),
+    (116, Some(Ruleset::Pvp), Faction::Neutral),
+    (117, Some(Ruleset::Normal), Faction::Neutral),
+    (118, None, Faction::Unknown),
+    (119, Some(Ruleset::Roleplay), Faction::Alliance),
+    (120, Some(Ruleset::Roleplay), Faction::Horde),
+    (121, Some(Ruleset::Roleplay), Faction::Neutral),
+    (123, Some(Ruleset::RoleplayPvp), Faction::Alliance),
+    (124, Some(Ruleset::RoleplayPvp), Faction::Horde),
+    (125, Some(Ruleset::RoleplayPvp), Faction::Neutral),
 ];
 
 /// The regions named in a comma-separated list, or every region without one.
 pub fn configured(list: Option<&str>) -> Vec<Region> {
     let Some(list) = list else {
-        return REGIONS.to_vec();
+        return Region::ALL.to_vec();
     };
-    REGIONS
+    Region::ALL
         .into_iter()
-        .filter(|region| list.split(',').any(|slug| slug.trim() == region.slug))
+        .filter(|region| list.split(',').any(|slug| slug.trim() == region.slug()))
         .collect()
 }
 
-impl Region {
-    pub fn houses(self) -> impl Iterator<Item = House> {
-        HOUSES.into_iter().map(move |(id, ruleset, faction)| House {
-            region: self.slug,
-            id,
-            market: ruleset
-                .filter(|ruleset| self.rulesets.contains(ruleset))
-                .zip(faction)
-                .map(|(ruleset, faction)| Market {
-                    region: self.slug,
-                    ruleset,
-                    faction,
-                }),
-        })
-    }
+/// Every house the region lists, each with the market it prices for a ruleset the region runs.
+pub fn houses(region: Region) -> impl Iterator<Item = House> {
+    HOUSES.into_iter().map(move |(id, ruleset, faction)| House {
+        region,
+        id,
+        market: ruleset.and_then(|ruleset| MarketId::new(region, ruleset, faction)),
+    })
+}
 
-    pub fn sales_url(self) -> String {
-        format!(
-            "https://public-data.tradeskillmaster.com/forever/{}/region/items.csv",
-            self.slug
-        )
-    }
+pub fn sales_url(region: Region) -> String {
+    format!("https://public-data.tradeskillmaster.com/forever/{region}/region/items.csv")
+}
 
-    pub fn sales_key(self) -> String {
-        format!("regions/{}/sales.json", self.slug)
-    }
+pub fn sales_key(region: Region) -> String {
+    format!("regions/{region}/sales.json")
+}
 
-    pub fn sales_archive_key(self, updated_at: u64) -> String {
-        format!("raw/tsm/{}/{updated_at}.csv.gz", self.slug)
-    }
+pub fn sales_archive_key(region: Region, updated_at: u64) -> String {
+    format!("raw/tsm/{region}/{updated_at}.csv.gz")
+}
+
+pub fn today_key(market: MarketId) -> String {
+    format!("markets/{market}/today.json")
+}
+
+pub fn latest_key(market: MarketId) -> String {
+    format!("markets/{market}/latest.json")
+}
+
+pub fn day_key(market: MarketId, day: u64) -> String {
+    format!("markets/{market}/days/{}.json", iso_date(day))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -127,14 +96,14 @@ impl Document {
 /// A house as one region polls it.
 #[derive(Debug, Clone, Copy)]
 pub struct House {
-    pub region: &'static str,
+    pub region: Region,
     pub id: u16,
     /// The market it prices, if the addon prices it.
-    pub market: Option<Market>,
+    pub market: Option<MarketId>,
 }
 
 impl House {
-    pub fn url(&self, document: Document) -> String {
+    pub fn url(self, document: Document) -> String {
         let commodities = match document {
             Document::Auctions => "",
             Document::Commodities => "/commodities",
@@ -146,7 +115,7 @@ impl House {
         )
     }
 
-    pub fn archive_key(&self, document: Document, last_modified: u64) -> String {
+    pub fn archive_key(self, document: Document, last_modified: u64) -> String {
         format!(
             "raw/blizzard/{}/{}/{}/{last_modified}.json.gz",
             self.region,
@@ -156,55 +125,25 @@ impl House {
     }
 }
 
-/// One region's faction market on one ruleset.
-#[derive(Debug, Clone, Copy)]
-pub struct Market {
-    region: &'static str,
-    ruleset: &'static str,
-    faction: Faction,
-}
-
-impl Market {
-    fn file(&self, name: &str) -> String {
-        format!(
-            "markets/{}/{}/{}/{name}",
-            self.region,
-            self.ruleset,
-            self.faction.name().to_ascii_lowercase()
-        )
-    }
-
-    pub fn today_key(&self) -> String {
-        self.file("today.json")
-    }
-
-    pub fn latest_key(&self) -> String {
-        self.file("latest.json")
-    }
-
-    pub fn day_key(&self, day: u64) -> String {
-        self.file(&format!("days/{}.json", iso_date(day)))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Document, REGIONS, configured};
+    use arbitrage_shared::Region;
+
+    use super::{
+        Document, configured, day_key, houses, latest_key, sales_archive_key, sales_key, sales_url,
+        today_key,
+    };
 
     #[test]
     fn us_and_eu_price_eight_markets_and_kr_and_tw_four() {
-        let markets = |slug: &str| {
-            REGIONS
-                .into_iter()
-                .find(|region| region.slug == slug)
-                .unwrap()
-                .houses()
-                .filter_map(|house| house.market.map(|market| (house.id, market.today_key())))
+        let markets = |region: Region| {
+            houses(region)
+                .filter_map(|house| house.market.map(|market| (house.id, today_key(market))))
                 .collect::<Vec<_>>()
         };
 
         assert_eq!(
-            markets("us"),
+            markets(Region::Us),
             vec![
                 (110, "markets/us/pvp/alliance/today.json".to_owned()),
                 (111, "markets/us/normal/alliance/today.json".to_owned()),
@@ -220,19 +159,18 @@ mod tests {
             ]
         );
         assert_eq!(
-            markets("kr")
+            markets(Region::Kr)
                 .into_iter()
                 .map(|(id, _)| id)
                 .collect::<Vec<_>>(),
             vec![110, 111, 113, 114]
         );
-        assert_eq!(REGIONS[3].houses().count(), 15);
+        assert_eq!(houses(Region::Tw).count(), 15);
     }
 
     #[test]
     fn documents_and_files_have_their_own_keys() {
-        let us = REGIONS[0];
-        let house = us.houses().find(|house| house.id == 124).unwrap();
+        let house = houses(Region::Us).find(|house| house.id == 124).unwrap();
         let market = house.market.unwrap();
 
         assert_eq!(
@@ -248,20 +186,20 @@ mod tests {
             "raw/blizzard/us/124/commodities/1795000000.json.gz"
         );
         assert_eq!(
-            market.day_key(20_770),
+            day_key(market, 20_770),
             "markets/us/roleplay-pvp/horde/days/2026-11-13.json"
         );
         assert_eq!(
-            market.latest_key(),
+            latest_key(market),
             "markets/us/roleplay-pvp/horde/latest.json"
         );
         assert_eq!(
-            us.sales_url(),
+            sales_url(Region::Us),
             "https://public-data.tradeskillmaster.com/forever/us/region/items.csv"
         );
-        assert_eq!(us.sales_key(), "regions/us/sales.json");
+        assert_eq!(sales_key(Region::Us), "regions/us/sales.json");
         assert_eq!(
-            us.sales_archive_key(1_794_473_469),
+            sales_archive_key(Region::Us, 1_794_473_469),
             "raw/tsm/us/1794473469.csv.gz"
         );
     }
@@ -271,7 +209,7 @@ mod tests {
         let slugs = |list: Option<&str>| {
             configured(list)
                 .into_iter()
-                .map(|region| region.slug)
+                .map(Region::slug)
                 .collect::<Vec<_>>()
         };
 
