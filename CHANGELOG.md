@@ -39,6 +39,9 @@
 - Right-click a writ in the Writs tab to add filling it to the Shopping List. The list counts the writ, with any in your bags first, and what filling it takes, made or bought like any other material.
 - Opportunities shows skill-up icons only for the character you're logged in as. Hover over a craft to see every crafter's skill-ups.
 - The Opportunities Filter menu adds **Minimum ROI**, **Minimum sale rate**, and **Skill-up**. Minimum ROI checks Typical and Current separately. Minimum sale rate applies only to Auction House sales, and stays hidden and ignored without sales data from Arbitrage Companion. Reset leaves the saved minimum sale rate alone while sales data is unavailable. With Skill-up active, **Crafted by** lists only crafters who can gain skill at the chosen difficulty.
+- Read the Companion's new synced prices: Blizzard's hourly Auction House snapshots for Typical and Current, random-enchant gear included. Needs the matching Companion update; until it updates, Arbitrage uses only your own scans.
+- With synced prices, your own scans count only when they're newer than the newest synced snapshot, which already covers the Auction House up to then. Logging in no longer reads back every scan you've saved.
+- Keep your scans for 14 days instead of 30, the same as the Typical price looks back. Items no scan has listed in 14 days lose their Last Seen.
 
 ### Companion
 

@@ -104,16 +104,12 @@ describe("Database", function()
     return { kind = scan.kind, pieces = #scan, values = values }
   end
 
-  -- A version 5 import holding one market of the test realm.
+  -- A version 6 import holding one market of the test realm.
   local function Import(market, extra)
-    market.meta = market.meta or {}
-    market.items = market.items or {}
-    market.scans = market.scans or {}
-    market.quickScans = market.quickScans or {}
     local import = {
-      __version = 5,
+      __version = 6,
       meta = {},
-      realms = { [realm] = { region = 1, markets = { [faction] = market }, vendorPrices = {} } },
+      realms = { [realm] = { region = 1, markets = { [faction] = market } } },
       regions = {},
     }
     for key, value in pairs(extra or {}) do
@@ -451,9 +447,8 @@ describe("Database", function()
     assert.are.equal(300, ns.Database.GetLatestBuyout(2589))
 
     ARBITRAGE_IMPORT = Import({
-      meta = { lastScan = 130 },
       scans = { 130 },
-      buyouts = { items = { at = 130, prices = { ["2589"] = 420 } } },
+      buyouts = { at = 130, prices = { ["2589"] = 420 } },
     })
     ns.Database.Init()
     assert.are.equal(420, ns.Database.GetLatestBuyout(2589))
@@ -687,28 +682,21 @@ describe("Database", function()
     assert.are.equal("quick", Saved(150).kind, "leaves quick scans to their own pruning")
   end)
 
-  it("reads imports without persisting imported scans, buyouts, or vendor prices", function()
+  it("reads imports without persisting imported snapshots or buyouts", function()
     setfenv(1, environment)
     ARBITRAGE_DATABASE = nil
     ARBITRAGE_IMPORT = Import({
-      meta = { lastScan = 1000 },
       scans = { 1000 },
       items = { ["2589"] = { 1000, 0, 40 * 1024 + 1, 0, 0 } },
-      buyouts = { items = { at = 1000, prices = { ["2589"] = 40 } } },
+      buyouts = { at = 1000, prices = { ["2589"] = 40 } },
     })
-    ARBITRAGE_IMPORT.realms[realm].vendorPrices = { Alliance = { ["2589"] = 5 } }
     ns.Database.Init()
     assert.are.same({ 40, 1 }, { Day("2589", 1000) })
     assert(ns.Database.GetLatestBuyout("2589") == 40, "reads imported latest buyouts when the saved root is missing")
-    assert(ns.Database.GetVendorPrice(2589) == 5, "reads imported vendor prices when the saved root is missing")
     assert(ns.Database.GetLastReplicateScan() == nil, "keeps the replicate scan local to the account")
     assert.are.same({ "2589" }, ns.Database.GetItemKeys())
     assert(ARBITRAGE_IMPORT == nil, "releases the loaded import")
-    assert.are.same({}, SavedMarket().scans, "never saves imported scans or buyouts")
-    assert(
-      ARBITRAGE_DATABASE.realms["Test Realm"].vendorPrices.Alliance["2589"] == nil,
-      "never saves imported vendor prices"
-    )
+    assert.are.same({}, SavedMarket().scans, "never saves imported snapshots or buyouts")
   end)
 
   it("reads region-wide sales from the import, by item ID", function()
@@ -734,7 +722,7 @@ describe("Database", function()
   it("ignores imports from older Companions until they update", function()
     setfenv(1, environment)
     SaveScan({ ["2589"] = 30 }, 1000, { ["2589"] = 30 })
-    for _, version in ipairs({ 2, 3 }) do
+    for _, version in ipairs({ 2, 3, 5 }) do
       ARBITRAGE_IMPORT = {
         __version = version,
         meta = {},
@@ -749,26 +737,24 @@ describe("Database", function()
                 scans = { 2000 },
               },
             },
-            vendorPrices = { Alliance = { ["2589"] = 5 } },
           },
         },
       }
       ns.Database.Init()
       assert.are.same({ "2589" }, ns.Database.GetItemKeys())
       assert.are.equal(30, ns.Database.GetLatestBuyout(2589))
-      assert.is_nil(ns.Database.GetVendorPrice(2589))
       assert.is_nil(ARBITRAGE_IMPORT)
     end
   end)
 
-  it("reads only prices from synced Buyout lists", function()
+  it("reads only prices from the synced Buyout list", function()
     setfenv(1, environment)
     SaveScan({}, 1000, { ["4306"] = 60 })
     ARBITRAGE_IMPORT = Import({
-      meta = { lastScan = 2000 },
+      scans = { 2000 },
       buyouts = {
-        items = { at = 2000, prices = { ["2589"] = 12, ["2590"] = {} } },
-        variants = { at = 1500, prices = { ["equip:15653:12720"] = true, ["equip:15653:12721"] = 500 } },
+        at = 2000,
+        prices = { ["2589"] = 12, ["2590"] = {}, ["equip:15653:12720"] = true, ["equip:15653:12721"] = 500 },
       },
     })
     ns.Database.Init()
@@ -787,92 +773,65 @@ describe("Database", function()
 
   it("takes each kind of item's Buyouts from the newest synced or saved list that sees it", function()
     setfenv(1, environment)
-    local function Load(lastScan, ownBuyouts, buyouts)
-      ARBITRAGE_DATABASE = nil
-      ns.Database.Init()
-      SaveScan({}, lastScan, ownBuyouts)
-      ARBITRAGE_IMPORT = Import({ meta = { lastScan = 2000 }, buyouts = buyouts })
-      ns.Database.Init()
-    end
-    local fullScan = { ["2589"] = 40, ["4306"] = 60, ["15653"] = 700, ["equip:15653:12720"] = 900 }
-
-    -- TradeSkillMaster is newest, so it decides item IDs, but it never sees random-enchant gear,
-    -- which the Companion keeps from the full scan by variant and item ID.
-    Load(1000, fullScan, {
-      items = { at = 2000, prices = { ["2589"] = 12 } },
-      variants = { at = 1000, prices = { ["15653"] = 700, ["equip:15653:12720"] = 900 } },
+    SaveScan({}, 1000, { ["2589"] = 40, ["4306"] = 60, ["15653"] = 700, ["equip:15653:12720"] = 900 })
+    ARBITRAGE_IMPORT = Import({
+      scans = { 2000 },
+      buyouts = { at = 2000, prices = { ["2589"] = 12, ["15653"] = 650, ["equip:15653:12721"] = 500 } },
     })
+    ns.Database.Init()
+
+    -- The synced snapshot is newest, so it decides every item, random-enchant gear included.
     assert.are.equal(12, ns.Database.GetLatestBuyout("2589"))
-    assert.is_nil(ns.Database.GetLatestBuyout("4306"), "TradeSkillMaster saw no listing")
-    assert.are.equal(700, ns.Database.GetLatestBuyout("15653"))
-    assert.are.equal(900, ns.Database.GetLatestBuyout("equip:15653:12720"))
+    assert.is_nil(ns.Database.GetLatestBuyout("4306"), "the snapshot saw no listing")
+    assert.are.equal(650, ns.Database.GetLatestBuyout("15653"))
+    assert.is_nil(ns.Database.GetLatestBuyout("equip:15653:12720"))
+    assert.are.equal(500, ns.Database.GetLatestBuyout("equip:15653:12721"))
     assert.are.equal(2000, ns.Database.GetLastSeen("2589"))
-    assert.are.equal(1000, ns.Database.GetLastSeen("15653"), "keeps the full scan's time")
-    assert.are.equal(1000, ns.Database.GetLastSeen("equip:15653:12720"))
 
     -- A quick scan sees every item ID, random-enchant gear included, but no variants.
     assert.is_true(SaveQuickScan({ ["2589"] = 11 }, 3000))
     assert.are.equal(11, ns.Database.GetLatestBuyout("2589"))
     assert.is_nil(ns.Database.GetLatestBuyout("15653"), "the quick scan saw no listing")
-    assert.are.equal(900, ns.Database.GetLatestBuyout("equip:15653:12720"))
-
-    -- A newer full scan from another PC decides the variants it saw and the ones it didn't.
-    Load(1000, fullScan, {
-      items = { at = 2000, prices = { ["2589"] = 12 } },
-      variants = { at = 1500, prices = { ["equip:15653:12721"] = 500 } },
-    })
-    assert.is_nil(ns.Database.GetLatestBuyout("15653"))
-    assert.is_nil(ns.Database.GetLatestBuyout("equip:15653:12720"))
     assert.are.equal(500, ns.Database.GetLatestBuyout("equip:15653:12721"))
 
     -- The account's own full scan, once newer than everything synced, decides everything.
-    SaveScan({}, 2500, { ["4306"] = 65, ["equip:15653:12720"] = 950 })
+    SaveScan({}, 3500, { ["4306"] = 65, ["equip:15653:12720"] = 950 })
     assert.is_nil(ns.Database.GetLatestBuyout("2589"))
     assert.are.equal(65, ns.Database.GetLatestBuyout("4306"))
     assert.are.equal(950, ns.Database.GetLatestBuyout("equip:15653:12720"))
     assert.is_nil(ns.Database.GetLatestBuyout("equip:15653:12721"))
-    assert.are.equal(2500, ns.Database.GetLastSeen("4306"))
-
-    -- The synced copy of the account's own scan ties with it, and the saved one is read.
-    Load(2000, { ["2589"] = 40 }, { items = { at = 2000, prices = { ["2589"] = 41 } } })
-    assert.are.equal(40, ns.Database.GetLatestBuyout("2589"))
-    assert.is_nil(ns.Database.GetLatestBuyout("equip:15653:12720"))
+    assert.are.equal(3500, ns.Database.GetLastSeen("4306"))
   end)
 
-  it("adds only the account's scans that the import does not hold", function()
+  it("adds the account's scans since the newest synced snapshot", function()
     setfenv(1, environment)
     SaveScan({ ["2589"] = 40, ["4306"] = 9 }, 1000, { ["2589"] = 38 })
     SaveScan({ ["2589"] = 20 }, 3000, { ["2589"] = 18 })
     SaveQuickScan({ ["2589"] = 17 }, 3100, { ["2589"] = 5 })
     SaveQuickScan({ ["2589"] = 16 }, 3700 + HOUR, { ["2589"] = 6 })
     ARBITRAGE_IMPORT = Import({
-      meta = { lastScan = 2000 },
-      scans = { 1000, 2000 },
-      quickScans = { 3100 },
-      items = { ["2589"] = { 3100, 0, (40 + 12) * 1024 + 2, 17 * 1024 + 1, 5 * 1024 + 1 } },
-      buyouts = { items = { at = 2000, prices = { ["2589"] = 11 } } },
+      scans = { 2000 },
+      items = { ["2589"] = { 2000, 0, 12 * 1024 + 1, 11 * 1024 + 1, 7 * 1024 + 1 } },
+      buyouts = { at = 2000, prices = { ["2589"] = 11 } },
     })
-    ARBITRAGE_IMPORT.realms[realm].vendorPrices = { Alliance = { ["2589"] = 5 } }
     ns.Database.Init()
 
-    -- Scans 1000 and 3100 came back inside the import, so only scans 3000 and 7300 are added. 4306
-    -- was not in the import's copy of scan 1000, which is the copy that counts.
-    assert.are.same({ 40 + 12 + 20, 3 }, { Day("2589", 1000) })
-    assert.are.same({ 17 + 18 + 16, 3 }, { Day("2589", 1000, "buyout") })
-    assert.are.same({ 5 + 6, 2 }, { Day("2589", 1000, "quantity") })
-    assert.are.equal(3700 + HOUR, ns.Database.Get("2589")[1])
+    -- The snapshot at 2000 already covers the scan at 1000, so only the later scans are added.
+    assert.are.same({ 12 + 20, 2 }, { Day("2589", 1000) })
+    assert.are.same({ 11 + 18 + 17 + 16, 4 }, { Day("2589", 1000, "buyout") })
+    assert.are.same({ 7 + 5 + 6, 3 }, { Day("2589", 1000, "quantity") })
     assert.is_nil(ns.Database.Get("4306"))
+    assert.are.equal(3700 + HOUR, ns.Database.Get("2589")[1])
     assert.are.same(
       { itemCount = 1, latestScan = 3000, latestQuickScan = 3700 + HOUR, recentScanCount = 3 },
       ns.Database.GetStatus()
     )
     assert.are.equal(16, ns.Database.GetLatestBuyout("2589"))
-    assert.are.equal(5, ns.Database.GetVendorPrice(2589))
     assert.is_nil(ARBITRAGE_IMPORT)
 
-    -- A new scan saves beside the import's, and only the account's own scans are saved.
+    -- A new scan saves beside the synced snapshots, and only the account's own scans are saved.
     SaveScan({ ["2589"] = 30 }, 8000, { ["2589"] = 29 })
-    assert.are.same({ 40 + 12 + 20 + 30, 4 }, { Day("2589", 8000) })
+    assert.are.same({ 12 + 20 + 30, 3 }, { Day("2589", 8000) })
     local saved = {}
     for at in pairs(SavedMarket().scans) do
       saved[#saved + 1] = at
@@ -881,7 +840,7 @@ describe("Database", function()
     assert.are.same({ 1000, 3000, 3100, 3700 + HOUR, 8000 }, saved)
   end)
 
-  it("keeps the import's items seen within thirty days, and reads only its window's days", function()
+  it("keeps the import's items seen within fourteen days, and reads only its window's days", function()
     setfenv(1, environment)
     local now = 100 * DAY
     function time()
@@ -889,38 +848,37 @@ describe("Database", function()
     end
     ARBITRAGE_DATABASE = nil
     ARBITRAGE_IMPORT = Import({
-      meta = { lastScan = now },
-      scans = { 70 * DAY - 1, 85 * DAY, 86 * DAY, now, "not a time" },
+      scans = { 85 * DAY, 86 * DAY - 1, 86 * DAY, now, "not a time" },
       items = {
         ["2589"] = { now, 85, 30 * 1024 + 1, 0, 0, 86, 20 * 1024 + 1, 0, 0, 100, 10 * 1024 + 1, 0, 0 },
-        ["4306"] = { 85 * DAY, 85, 7 * 1024 + 1, 0, 0 },
-        ["2592"] = { 70 * DAY - 1 },
+        ["4306"] = { 86 * DAY, 86, 7 * 1024 + 1, 0, 0 },
+        ["2592"] = { 86 * DAY - 1 },
         ["bad"] = "not a list",
         ["empty"] = {},
       },
     })
     ns.Database.Init()
 
-    -- Day 86 begins fourteen days before now; the cutoff is thirty days before the last scan.
+    -- Day 86 begins fourteen days before now, which is also the cutoff before the newest snapshot.
     assert.are.same({ { day = 86, value = 20 }, { day = 100, value = 10 } }, ns.Database.GetDailyValues("2589"))
-    assert.are.same({}, ns.Database.GetDailyValues("4306"))
-    assert.are.equal(85 * DAY, ns.Database.GetLastSeen("4306"))
+    assert.are.same({ { day = 86, value = 7 } }, ns.Database.GetDailyValues("4306"))
+    assert.are.equal(86 * DAY, ns.Database.GetLastSeen("4306"))
     assert.is_nil(ns.Database.Get("2592"))
     assert.is_nil(ns.Database.Get("bad"))
     assert.is_nil(ns.Database.Get("empty"))
     assert.are.same({ itemCount = 2, latestScan = now, recentScanCount = 2 }, ns.Database.GetStatus())
   end)
 
-  it("prunes merged scans against the inclusive thirty-day cutoff", function()
+  it("prunes merged scans against the inclusive fourteen-day cutoff", function()
     setfenv(1, environment)
     local lastScan = 10000000
-    SaveScan({ ["2589"] = 1 }, lastScan - 31 * DAY)
-    SaveScan({ ["2589"] = 2 }, lastScan - 30 * DAY)
-    ARBITRAGE_IMPORT = Import({ meta = { lastScan = lastScan } })
+    SaveScan({ ["2589"] = 1 }, lastScan - 15 * DAY)
+    SaveScan({ ["2589"] = 2 }, lastScan - 14 * DAY)
+    SavedMarket().scans[lastScan] = { kind = "full" }
     ns.Database.Init()
-    assert.is_nil(Day("2589", lastScan - 31 * DAY))
-    assert.are.same({ 2, 1 }, { Day("2589", lastScan - 30 * DAY) })
-    assert.are.equal(lastScan - 30 * DAY, ns.Database.Get("2589")[1])
+    assert.is_nil(Day("2589", lastScan - 15 * DAY))
+    assert.are.same({ 2, 1 }, { Day("2589", lastScan - 14 * DAY) })
+    assert.are.equal(lastScan - 14 * DAY, ns.Database.Get("2589")[1])
   end)
 
   it("ignores an invalid import while retaining account scans", function()
@@ -929,31 +887,6 @@ describe("Database", function()
     ARBITRAGE_IMPORT = "nope"
     ns.Database.Init()
     assert.are.same({ 30, 1 }, { Day("2589", 1000) })
-  end)
-
-  it("repairs saved sub-copper vendor prices across every faction", function()
-    setfenv(1, environment)
-    ARBITRAGE_DATABASE = {
-      __version = 3,
-      meta = {},
-      realms = {
-        ["Test Realm"] = {
-          region = 1,
-          markets = {},
-          vendorPrices = {
-            Alliance = { ["2512"] = 0.05, ["2589"] = 5 },
-            Horde = { ["2516"] = 0.05 },
-          },
-        },
-      },
-    }
-    ARBITRAGE_IMPORT = nil
-    ns.Database.Init()
-    local savedVendorPrices = ARBITRAGE_DATABASE.realms["Test Realm"].vendorPrices
-    assert(ns.Database.GetVendorPrice(2512) == 1, "rounds a saved sub-copper vendor price up to whole copper")
-    assert(ns.Database.GetVendorPrice(2589) == 5, "keeps a saved whole-copper vendor price")
-    assert(savedVendorPrices.Alliance["2512"] == 1, "saves the repaired vendor price")
-    assert(savedVendorPrices.Horde["2516"] == 1, "repairs saved vendor prices for other factions")
   end)
 
   it("keys Forever databases and imports by ruleset across backend shards", function()
@@ -977,7 +910,6 @@ describe("Database", function()
     ARBITRAGE_DATABASE = nil
     realm = "PvP"
     ARBITRAGE_IMPORT = Import({
-      meta = { lastScan = 1000 },
       scans = { 1000 },
       items = { ["2589"] = { 1000, 0, 42 * 1024 + 1, 0, 0 } },
     })
@@ -1044,13 +976,13 @@ describe("Database", function()
       )
       assert.are.equal(now, SavedMarket().meta.lastPlayed)
 
-      -- The view reads the migrated scans as it would have read the items.
+      -- The view reads the migrated scans of the last fourteen days as it would have read the items.
       assert.is_nil(Day("2589", now - 20 * DAY))
       assert.are.same({ 20, 1 }, { Day("2589", now - 3600) })
-      assert.are.same({ now - 20 * DAY }, ns.Database.Get("4306"))
+      assert.is_nil(ns.Database.Get("4306"))
       assert.are.equal(18, ns.Database.GetLatestBuyout(2589))
       assert.are.equal(850, ns.Database.GetLatestBuyout("equip:15653:12720"))
-      assert.are.same({ itemCount = 4, latestScan = now - 3600, recentScanCount = 1 }, ns.Database.GetStatus())
+      assert.are.same({ itemCount = 3, latestScan = now - 3600, recentScanCount = 1 }, ns.Database.GetStatus())
     end)
 
     it("purges grey items, their variants, and their vendor prices", function()
