@@ -1,5 +1,6 @@
 mod ingest;
 mod random_suffix;
+pub mod sales;
 
 use std::collections::BTreeMap;
 

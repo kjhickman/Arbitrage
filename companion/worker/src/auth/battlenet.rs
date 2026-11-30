@@ -85,9 +85,45 @@ impl HttpBattleNetClient {
         }
     }
 
+    /// The Worker's Battle.net client, from `BATTLE_NET_CLIENT_ID` (a var or a secret) and the
+    /// `BATTLE_NET_CLIENT_SECRET` secret.
+    pub fn from_env(env: &worker::Env) -> worker::Result<Self> {
+        let client_id = match env.var("BATTLE_NET_CLIENT_ID") {
+            Ok(value) => value.to_string(),
+            Err(_) => env.secret("BATTLE_NET_CLIENT_ID")?.to_string(),
+        };
+        let client_secret = env.secret("BATTLE_NET_CLIENT_SECRET")?.to_string();
+        Ok(Self::new(client_id, client_secret))
+    }
+
     #[must_use]
     pub fn client_id(&self) -> &str {
         &self.client_id
+    }
+
+    /// A token for the client itself rather than a player, which Blizzard's game data API takes.
+    pub async fn client_credentials_async(&self) -> Result<BattleNetTokenSet, ProviderError> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use worker::{Method, Request, RequestInit};
+
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post);
+        init.with_body(Some(wasm_bindgen::JsValue::from_str(
+            "grant_type=client_credentials",
+        )));
+        let req = Request::new_with_init(BATTLE_NET_TOKEN_ENDPOINT, &init)
+            .map_err(|_| ProviderError::Unavailable)?;
+        let credentials = STANDARD.encode(format!("{}:{}", self.client_id, self.client_secret));
+        let headers = req.headers();
+        headers
+            .set("authorization", &format!("Basic {credentials}"))
+            .map_err(|_| ProviderError::Unavailable)?;
+        headers
+            .set("content-type", "application/x-www-form-urlencoded")
+            .map_err(|_| ProviderError::Unavailable)?;
+
+        let (status, text) = fetch_text(req).await?;
+        parse_token_response(status, &text)
     }
 
     pub async fn exchange_async(

@@ -6,7 +6,7 @@
     "command": "cargo install --locked -q \"worker-build@0.8.6\" && worker-build --release"
   },
   "triggers": {
-    "crons": ["5,20,35,50 * * * *", "30 1,13 * * *"]
+    "crons": ["5,20,35,50 * * * *", "30 1,13 * * *", "*/10 * * * *"]
   },
   "durable_objects": {
     "bindings": [
@@ -29,9 +29,14 @@
       {
         "name": "TSM_INGEST",
         "class_name": "TsmIngest"
+      },
+      {
+        "name": "COLLECTOR",
+        "class_name": "Collector"
       }
     ]
   },
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "arbitrage-data-dev" }],
   "migrations": [
     {
       "tag": "v1",
@@ -52,13 +57,21 @@
     {
       "tag": "v5",
       "new_sqlite_classes": ["TsmIngest"]
+    },
+    {
+      "tag": "v6",
+      "new_sqlite_classes": ["Collector"]
     }
   ],
   "env": {
     "staging": {
       "name": "arbitrage-worker-staging",
       "triggers": {
-        "crons": ["40 4,10,16,22 * * *", "30 7 * * *"]
+        "crons": ["40 4,10,16,22 * * *", "30 7 * * *", "*/10 * * * *"]
+      },
+      // Staging collects one region, so it stays inside the account's included usage.
+      "vars": {
+        "COLLECTOR_REGIONS": "us"
       },
       "durable_objects": {
         "bindings": [
@@ -81,9 +94,14 @@
           {
             "name": "TSM_INGEST",
             "class_name": "TsmIngest"
+          },
+          {
+            "name": "COLLECTOR",
+            "class_name": "Collector"
           }
         ]
       },
+      "r2_buckets": [{ "binding": "DATA", "bucket_name": "arbitrage-data-staging" }],
       "migrations": [
         {
           "tag": "v1",
@@ -104,6 +122,10 @@
         {
           "tag": "v5",
           "new_sqlite_classes": ["TsmIngest"]
+        },
+        {
+          "tag": "v6",
+          "new_sqlite_classes": ["Collector"]
         }
       ]
     },
@@ -112,7 +134,7 @@
       "workers_dev": false,
       "routes": [{ "pattern": "arbitrage-wow.fyi", "custom_domain": true }],
       "triggers": {
-        "crons": ["5,20,35,50 * * * *", "30 1,13 * * *"]
+        "crons": ["5,20,35,50 * * * *", "30 1,13 * * *", "*/10 * * * *"]
       },
       "durable_objects": {
         "bindings": [
@@ -135,9 +157,14 @@
           {
             "name": "TSM_INGEST",
             "class_name": "TsmIngest"
+          },
+          {
+            "name": "COLLECTOR",
+            "class_name": "Collector"
           }
         ]
       },
+      "r2_buckets": [{ "binding": "DATA", "bucket_name": "arbitrage-data" }],
       "migrations": [
         {
           "tag": "v1",
@@ -158,6 +185,10 @@
         {
           "tag": "v5",
           "new_sqlite_classes": ["TsmIngest"]
+        },
+        {
+          "tag": "v6",
+          "new_sqlite_classes": ["Collector"]
         }
       ]
     }

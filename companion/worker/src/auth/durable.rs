@@ -41,7 +41,7 @@ impl AuthSession {
     async fn begin(&self, mut req: Request) -> Result<Response> {
         let attempt_id = attempt_id_header(&req)?;
         let origin = public_origin(&self.env)?;
-        let client = provider_client(&self.env)?;
+        let client = HttpBattleNetClient::from_env(&self.env)?;
         let body = req.bytes().await?;
         if body.len() > 512 {
             return Response::error("Bad Request", 400);
@@ -116,7 +116,7 @@ impl AuthSession {
         self.store_record(&record).await?;
 
         if let Some(request) = exchange.as_ref() {
-            let client = provider_client(&self.env)?;
+            let client = HttpBattleNetClient::from_env(&self.env)?;
             let outcome = match client.exchange_async(request).await {
                 Ok(tokens) => client
                     .identity_async(&tokens.access_token)
@@ -184,15 +184,6 @@ fn public_origin(env: &Env) -> Result<PublicOrigin> {
     let raw = env.var("PUBLIC_ORIGIN")?.to_string();
     PublicOrigin::parse(&raw)
         .map_err(|_| worker::Error::RustError("PUBLIC_ORIGIN is invalid".to_owned()))
-}
-
-fn provider_client(env: &Env) -> Result<HttpBattleNetClient> {
-    let client_id = match env.var("BATTLE_NET_CLIENT_ID") {
-        Ok(value) => value.to_string(),
-        Err(_) => env.secret("BATTLE_NET_CLIENT_ID")?.to_string(),
-    };
-    let client_secret = env.secret("BATTLE_NET_CLIENT_SECRET")?.to_string();
-    Ok(HttpBattleNetClient::new(client_id, client_secret))
 }
 
 fn now() -> Timestamp {
