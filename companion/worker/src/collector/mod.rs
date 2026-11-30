@@ -2,8 +2,8 @@
 //! every document as received, and each market's prices in the files the companion will sync.
 
 mod fetch;
-mod houses;
-mod market_files;
+pub mod houses;
+pub mod market_files;
 mod market_value;
 mod pricing;
 mod storage;
@@ -26,7 +26,7 @@ use crate::{auth::battlenet::HttpBattleNetClient, tsm};
 /// Every ten minutes. Blizzard publishes each region's houses once an hour, at its own minute.
 pub const CRON: &str = "*/10 * * * *";
 const BINDING: &str = "COLLECTOR";
-const BUCKET: &str = "DATA";
+pub const BUCKET: &str = "DATA";
 /// Comma-separated region slugs to collect, or every region when unset.
 const REGIONS_VAR: &str = "COLLECTOR_REGIONS";
 /// A house's commodities are written with its auctions, so older ones belong to an earlier snapshot.
@@ -305,6 +305,6 @@ async fn collect_region_sales(bucket: &Bucket, storage: &Storage, region: Region
     Ok(())
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     Date::now().as_millis() / 1_000
 }

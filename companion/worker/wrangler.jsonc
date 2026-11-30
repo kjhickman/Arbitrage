@@ -2,6 +2,8 @@
   "name": "arbitrage-worker",
   "main": "build/index.js",
   "compatibility_date": "2026-09-23",
+  // Keeps logs for searching, such as how many companions still sync with schema 4.
+  "observability": { "enabled": true },
   "build": {
     "command": "cargo install --locked -q \"worker-build@0.8.6\" && worker-build --release"
   },
@@ -37,6 +39,10 @@
     ]
   },
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "arbitrage-data-dev" }],
+  // Each account's syncs a minute, which a first sync's pages stay well under.
+  "ratelimits": [
+    { "name": "SYNC_LIMITER", "namespace_id": "1000", "simple": { "limit": 60, "period": 60 } }
+  ],
   "migrations": [
     {
       "tag": "v1",
@@ -102,6 +108,9 @@
         ]
       },
       "r2_buckets": [{ "binding": "DATA", "bucket_name": "arbitrage-data-staging" }],
+      "ratelimits": [
+        { "name": "SYNC_LIMITER", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
+      ],
       "migrations": [
         {
           "tag": "v1",
@@ -165,6 +174,9 @@
         ]
       },
       "r2_buckets": [{ "binding": "DATA", "bucket_name": "arbitrage-data" }],
+      "ratelimits": [
+        { "name": "SYNC_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+      ],
       "migrations": [
         {
           "tag": "v1",
