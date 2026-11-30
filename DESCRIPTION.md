@@ -19,12 +19,11 @@ Arbitrage Companion is an optional desktop app that keeps your prices fresh. Dow
 [Windows](https://arbitrage-wow.fyi/v1/companion/latest/windows-x86_64) or
 [macOS (Apple silicon)](https://arbitrage-wow.fyi/v1/companion/latest/macos-aarch64).
 
-- Fills in prices from TradeSkillMaster's public Forever data.
-- Adds Auction House scans from a few trusted players.
-- Syncs your scans across PCs.
-- Runs in the tray and syncs whenever the game saves.
+- Fills in Typical and Current prices, random-enchant gear included, from Blizzard's hourly Auction House data.
+- Adds each item's region-wide Sale Rate and Average Sale Price from TradeSkillMaster's public Forever data.
+- Runs in the tray and syncs once an hour, plus whenever the game saves. Your own scans still count when they're newer than the synced prices.
 
-Sign in with Battle.net. The Companion uploads only your own data. The game reads synced prices at login, so they appear the next time you log in or `/reload`.
+Sign in with Battle.net. The Companion syncs prices for the realms and factions you've played in the last week, and that list is all it uploads. The game reads synced prices at login, so they appear the next time you log in or `/reload`.
 
 ## Getting started
 

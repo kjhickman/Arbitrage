@@ -2,9 +2,9 @@
 
 > [DESCRIPTION.md](DESCRIPTION.md) explains what Arbitrage does and how to use it. It is also the CurseForge page.
 
-Arbitrage is a World of Warcraft: Forever addon with an optional companion app. The companion uploads the addon's saved scans, the
-Worker merges them with TradeSkillMaster data, and the companion writes the result into an `Arbitrage_Data` addon that
-Arbitrage reads at login.
+Arbitrage is a World of Warcraft: Forever addon with an optional companion app. The Worker collects Blizzard's hourly
+Auction House snapshots and TradeSkillMaster's region sales. The companion downloads both for the markets the account
+played in the last week and writes them into an `Arbitrage_Data` addon that Arbitrage reads at login.
 
 ## Project structure
 
@@ -17,7 +17,7 @@ libs/LibDBIcon-1.0/  vendored with LibDataBroker and CallbackHandler, refreshed 
 companion/
 ├── app/             tray app for Windows and macOS
 ├── shared/          types the app and Worker share
-└── worker/          Cloudflare Worker: Battle.net sign-in, sync, TradeSkillMaster ingestion
+└── worker/          Cloudflare Worker: Battle.net sign-in, sync, Blizzard auction collection, TradeSkillMaster ingestion
 scripts/changelog    pulls a version's notes from CHANGELOG.md for releases
 scripts/bench/       benchmarks the addon in a fake game client
 ```
