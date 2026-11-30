@@ -18,7 +18,6 @@ ns.Database = {}
 ---@field [integer] string
 
 ---@class ArbitrageDatabaseMeta
----@field lastScan number?
 ---@field lastPlayed number?
 
 ---@class ArbitrageMarketDatabase
@@ -43,30 +42,25 @@ ns.Database = {}
 ---@field at number
 ---@field prices table<string, number>
 
--- Where Buyouts can come from. A full scan sees every item, by item ID and by random-enchant
--- variant. The synced item list, from the newest scan the Companion has, sees item IDs except
--- random-enchant gear, which TradeSkillMaster leaves out; the synced variant list, from the newest
--- full scan, has that gear by variant and, when it's the older list, by item ID.
+-- Where Buyouts can come from. A full scan and the synced list, from the newest Auction House
+-- snapshot the Companion has, see every item by item ID and by random-enchant variant; a quick
+-- scan sees item IDs only.
 ---@class ArbitrageBuyoutSources
 ---@field own ArbitrageBuyoutList? the account's latest full scan
----@field items ArbitrageBuyoutList? synced, by item ID
----@field variants ArbitrageBuyoutList? synced, random-enchant gear
+---@field synced ArbitrageBuyoutList?
 ---@field quick ArbitrageBuyoutList? the account's latest quick scan, while newer than its full scan
 
 ---@class ArbitrageViewMarket
----@field meta ArbitrageDatabaseMeta
 ---@field items table<string, ArbitrageItemHistory>
 ---@field buyouts ArbitrageBuyoutSources
----@field scans table<number, true> every full scan and TradeSkillMaster snapshot of the last thirty days
----@field latestQuickScan number?
+---@field scans table<number, true> every full scan and synced snapshot
 
--- A market of the Companion's import: its items' histories, and the scans they hold.
+-- A market of the Companion's import: its items' histories, the hourly Auction House snapshots
+-- they hold, oldest first, and the newest snapshot's Buyouts.
 ---@class ArbitrageImportMarket
----@field meta ArbitrageDatabaseMeta
 ---@field items table<string, ArbitrageItemHistory>
----@field buyouts { items: any, variants: any }?
----@field scans number[] full scans and TradeSkillMaster snapshots
----@field quickScans number[]
+---@field scans number[]
+---@field buyouts { at: any, prices: any }?
 
 ---@class ArbitrageRealmDatabase
 ---@field region number?
@@ -91,13 +85,14 @@ local VERSION = 3
 -- Before version 3, each item kept its market values by scan time, and the latest full scan's
 -- Buyouts were kept apart.
 local ITEM_VERSION = 2
--- The Companion's import moved to version 4 when each item's history became one list, and to 5
--- when its days stopped counting auctions.
-local IMPORT_VERSION = 5
+-- The Companion's import moved to version 4 when each item's history became one list, to 5 when its
+-- days stopped counting auctions, and to 6 when it took Blizzard's snapshots, one synced Buyout
+-- list, and units sold a day.
+local IMPORT_VERSION = 6
 local DAY = 24 * 60 * 60
 local HOUR = 60 * 60
+-- Prices count toward Market Value for this many days, and scans are kept as long.
 local WINDOW_DAYS = 14
-local PRUNE_DAYS = 30
 -- Quick scans are kept for the market value window, the newest of each hour, and at most this many.
 local MOST_QUICK_SCANS = 48
 -- A day's scans add up as total * SCANS_PER_DAY + count, so one addition records a scan. Exact while
@@ -126,34 +121,30 @@ ns.Database.History = {
 local STRIDE = ns.Database.History.stride
 local function Noop() end
 
--- The own* tables are the account's saved scans, the only data the companion uploads. The view,
--- db, merges the player's faction market with the synced import and is what every read sees; it
--- is never saved.
+-- The own* tables are what the account saves. The view, db, merges the player's faction market
+-- with the synced import and is what every read sees; it is never saved.
 ---@type ArbitrageDatabaseRoot!
 local ownRoot
 ---@type ArbitrageRealmDatabase!
 local ownRealm
 ---@type ArbitrageMarketDatabase!
 local ownMarket
----@type table<string, number>!
-local ownVendorPrices
 ---@type ArbitrageViewMarket!
 local db
+-- The faction's vendor prices, which the account saves.
 ---@type table<string, number>!
 local vendorPrices
--- Region-wide sales by item ID: average sale price and sale rate.
+-- Region-wide sales by item ID: average sale price, sale rate, and units sold a day.
 ---@type table<number, number[]>
 local sales = {}
 -- Each kind of item takes its Buyouts from the newest source that sees it; see ChooseBuyoutSources.
 ---@type ArbitrageBuyoutList?
 local itemSource
 ---@type ArbitrageBuyoutList?
-local randomEnchantItemSource
----@type ArbitrageBuyoutList?
 local variantSource
 -- Grey items by ID, kept across sessions since an item's quality never changes, so their old and
--- synced prices are dropped before the client loads them. Kept outside ARBITRAGE_DATABASE, which
--- the Companion reads strictly; it reads this list to leave greys out of the import.
+-- synced prices are dropped before the client loads them. Kept outside ARBITRAGE_DATABASE; the
+-- Companion reads this list to leave greys out of the import.
 ---@type table<number, true>
 local greyItems = {}
 
@@ -174,20 +165,6 @@ local function AsTable(value)
     return value
   end
   return {}
-end
-
--- Drops anything but a price from a synced Buyout list. The list is used where it is rather than
--- copied, since each holds tens of thousands of prices.
----@param buyouts any
----@return table<string, number>
-local function CleanBuyouts(buyouts)
-  local prices = AsTable(buyouts)
-  for key, value in pairs(prices) do
-    if type(value) ~= "number" then
-      prices[key] = nil
-    end
-  end
-  return prices
 end
 
 ---@param timestamp number
@@ -437,15 +414,9 @@ local function ReadScan(saved, wanted, each)
   end
 end
 
----@param saved any
----@return boolean
-local function IsSavedScan(saved)
-  return type(saved) == "table" and (saved.kind == "full" or saved.kind == "quick")
-end
-
 ---@param market ArbitrageMarketDatabase
 ---@param kind "full"|"quick"
----@return number? at, ArbitrageSavedScan? saved
+---@return number?
 local function NewestSavedScan(market, kind)
   local newest
   for at, saved in pairs(market.scans) do
@@ -453,7 +424,7 @@ local function NewestSavedScan(market, kind)
       newest = at
     end
   end
-  return newest, newest and market.scans[newest]
+  return newest
 end
 
 -- Version 2 to 3 ----------------------------------------------------------------------------------
@@ -541,71 +512,43 @@ end
 
 -- The view -----------------------------------------------------------------------------------------
 
----@param at any
----@param prices table<string, number>
----@return ArbitrageBuyoutList?
-local function BuyoutList(at, prices)
-  if type(at) == "number" then
-    return { at = at, prices = prices }
-  end
-  return nil
-end
-
--- The import's synced Buyout lists.
----@param market ArbitrageImportMarket
----@return ArbitrageBuyoutList? items, ArbitrageBuyoutList? variants
-local function ReadSyncedBuyouts(market)
-  local buyouts = AsTable(market.buyouts)
-  local items, variants = AsTable(buyouts.items), AsTable(buyouts.variants)
-  return BuyoutList(items.at, CleanBuyouts(items.prices)), BuyoutList(variants.at, CleanBuyouts(variants.prices))
-end
-
----@param times any
----@return table<number, true> set, number? newest
-local function TimeSet(times)
-  local set, newest = {}, nil
-  for _, at in ipairs(AsTable(times)) do
-    if type(at) == "number" then
-      set[at] = true
-      newest = math.max(newest or at, at)
-    end
-  end
-  return set, newest
-end
-
--- Joins the account's saved scans to the import's histories. The import already holds the scans
--- the Companion synced, so only the account's scans it does not list are added.
+-- Joins the account's saved scans to the import's histories, which hold the hourly Auction House
+-- snapshots the Companion synced. Those cover the Auction House up to the newest, so only the
+-- account's scans since then are added.
 ---@param saved ArbitrageMarketDatabase
 ---@param imported ArbitrageImportMarket
 ---@return ArbitrageViewMarket
 local function MergeMarket(saved, imported)
-  local importedScans = TimeSet(imported.scans)
-  local importedQuickScans, latestQuickScan = TimeSet(imported.quickScans)
-  local syncedItems, syncedVariants = ReadSyncedBuyouts(imported)
-
-  local lastScan = AsTable(imported.meta).lastScan
-  lastScan = type(lastScan) == "number" and lastScan or nil
-  local ownTimes = {}
-  for at, scan in pairs(saved.scans) do
-    if type(at) == "number" and IsSavedScan(scan) then
-      ownTimes[#ownTimes + 1] = at
-      if scan.kind == "full" and (lastScan == nil or at > lastScan) then
-        lastScan = at
+  local scans, syncedThrough = {}, -math.huge
+  for _, at in ipairs(AsTable(imported.scans)) do
+    if type(at) == "number" then
+      scans[at] = true
+      syncedThrough = math.max(syncedThrough, at)
+    end
+  end
+  local syncedBuyouts, synced = AsTable(imported.buyouts), nil
+  if type(syncedBuyouts.at) == "number" then
+    -- Drops anything but a price, in place, since the list holds tens of thousands.
+    local prices = AsTable(syncedBuyouts.prices)
+    for key, value in pairs(prices) do
+      if type(value) ~= "number" then
+        prices[key] = nil
       end
     end
+    synced = { at = syncedBuyouts.at, prices = prices }
+  end
+
+  local ownTimes = {}
+  for at in pairs(saved.scans) do
+    ownTimes[#ownTimes + 1] = at
   end
   table.sort(ownTimes)
+  local newestFull, newestQuick = NewestSavedScan(saved, "full"), NewestSavedScan(saved, "quick")
 
-  -- Scans count toward Last Seen for thirty days before the last scan, and toward the history's
-  -- days only within the market value window.
-  local cutoff = lastScan and lastScan - PRUNE_DAYS * DAY or -math.huge
+  -- Scans count toward Last Seen for the market value window before the last scan, and toward the
+  -- history's days only within the window before now.
+  local cutoff = math.max(syncedThrough, newestFull or -math.huge) - WINDOW_DAYS * DAY
   local firstDay = ScanDay(time() - WINDOW_DAYS * DAY)
-  local scans = {}
-  for at in pairs(importedScans) do
-    if at >= cutoff then
-      scans[at] = true
-    end
-  end
 
   -- The view takes over the import's lists, which are not read again.
   local items = AsTable(imported.items)
@@ -616,24 +559,15 @@ local function MergeMarket(saved, imported)
   end
 
   ns.Profile.Stage("Login", "Own scans")
-  local newestFull, newestQuick = NewestSavedScan(saved, "full"), NewestSavedScan(saved, "quick")
   local own, quick
   for _, at in ipairs(ownTimes) do
     local scan = saved.scans[at]
     local isFull = scan.kind == "full"
-    if isFull and at >= cutoff then
-      scans[at] = true
-    elseif not isFull then
-      latestQuickScan = math.max(latestQuickScan or at, at)
-    end
-    local isImported
     if isFull then
-      isImported = importedScans[at] == true
-    else
-      isImported = importedQuickScans[at] == true
+      scans[at] = true
     end
     local isNewest = at == (isFull and newestFull or newestQuick)
-    local adds = at >= cutoff and not isImported
+    local adds = at >= cutoff and at > syncedThrough
     if adds or isNewest then
       local prices = isNewest and {}
       -- Every read hides grey items, so the view doesn't check each key for them.
@@ -653,73 +587,30 @@ local function MergeMarket(saved, imported)
     end
   end
   return {
-    meta = { lastScan = lastScan },
     items = items,
     buyouts = {
       own = own,
-      items = syncedItems,
-      variants = syncedVariants,
+      synced = synced,
       quick = quick and (own == nil or quick.at > own.at) and quick or nil,
     },
     scans = scans,
-    latestQuickScan = latestQuickScan,
   }
 end
 
----@param left any
----@param right any
----@return table<string, table<string, number>>
-local function MergeVendorPrices(left, right)
-  local factions = {}
-
-  local function ingest(source)
-    for faction, prices in pairs(AsTable(source)) do
-      if type(prices) == "table" then
-        local dest = factions[faction]
-        if not dest then
-          dest = {}
-          factions[faction] = dest
-        end
-        for itemId, copper in pairs(prices) do
-          if type(copper) == "number" and copper > 0 then
-            copper = math.ceil(copper)
-            local existing = dest[itemId]
-            if existing == nil or copper < existing then
-              dest[itemId] = copper
-            end
-          end
-        end
-      end
-    end
-  end
-
-  ingest(left)
-  ingest(right)
-
-  for faction, prices in pairs(factions) do
-    if next(prices) == nil then
-      factions[faction] = nil
-    end
-  end
-
-  return factions
-end
-
--- The import's market for one faction, its realm's vendor prices, and the region's sales.
--- Imports from older Companions are ignored until the Companion updates.
+-- The import's market for one faction and the region's sales, each empty without them. Imports
+-- from older Companions are ignored until the Companion updates.
 ---@param realmName string
 ---@param faction string
 ---@param region number
----@return ArbitrageImportMarket? market, table? vendorPrices, table? sales
+---@return ArbitrageImportMarket market, table sales
 local function ReadImport(realmName, faction, region)
   local import = ARBITRAGE_IMPORT
   if not IsValidRoot(import, IMPORT_VERSION) then
-    return nil, nil, nil
+    return {}, {}
   end
-  local realm = AsTable(import.realms[realmName])
-  local market = AsTable(realm.markets)[faction]
+  local market = AsTable(AsTable(import.realms[realmName]).markets)[faction]
   local regionSales = AsTable(AsTable(import.regions)[region]).items
-  return type(market) == "table" and market or nil, realm.vendorPrices, regionSales
+  return AsTable(market), AsTable(regionSales)
 end
 
 ---@param root ArbitrageDatabaseRoot
@@ -748,23 +639,12 @@ local function EnsureMarket(realm, name)
   return market
 end
 
----@param realm ArbitrageRealmDatabase
----@param faction string
----@return table<string, number>
-local function EnsureVendorPrices(realm, faction)
-  if type(realm.vendorPrices[faction]) ~= "table" then
-    realm.vendorPrices[faction] = {}
-  end
-  return realm.vendorPrices[faction]
-end
-
 ---@param ... ArbitrageBuyoutList?
 ---@return ArbitrageBuyoutList?
 local function Newest(...)
   local newest
   for index = 1, select("#", ...) do
     local list = select(index, ...)
-    -- Earlier sources win ties: the account's own scan and its synced copy are the same scan.
     if list and (newest == nil or list.at > newest.at) then
       newest = list
     end
@@ -772,28 +652,18 @@ local function Newest(...)
   return newest
 end
 
--- Picks, for each kind of item, the newest source that sees it. Quick scans see item IDs, and
--- synced lists see only their own kind, so random-enchant gear keeps a full scan's prices when
--- TradeSkillMaster, which leaves that gear out, is newer.
+-- Picks, for each kind of item, the newest source that sees it. Quick scans see only item IDs, so
+-- random-enchant variants take the newer of a full scan and the synced list.
 local function ChooseBuyoutSources()
   local sources = db.buyouts
-  itemSource = Newest(sources.own, sources.quick, sources.items)
-  randomEnchantItemSource = Newest(sources.own, sources.quick, sources.variants)
-  variantSource = Newest(sources.own, sources.variants)
+  itemSource = Newest(sources.own, sources.quick, sources.synced)
+  variantSource = Newest(sources.own, sources.synced)
 end
 
 ---@param key string
 ---@return ArbitrageBuyoutList?
 local function BuyoutSourceFor(key)
-  if not tonumber(key) then
-    return variantSource
-  end
-  -- The synced variant list holds random-enchant gear's item IDs only when the item list couldn't.
-  local variants = db.buyouts.variants
-  if variants and variants.prices[key] then
-    return randomEnchantItemSource
-  end
-  return itemSource
+  return tonumber(key) and itemSource or variantSource
 end
 
 function ns.Database.Init()
@@ -813,7 +683,6 @@ function ns.Database.Init()
   local realm = ns.Realm.GetName()
   ownRealm = EnsureRealm(ownRoot, realm)
   ownRealm.region = GetCurrentRegion()
-  ownRealm.vendorPrices = MergeVendorPrices(ownRealm.vendorPrices, nil)
 
   -- Every read and scan uses the player's faction market for the whole session, so only it is
   -- merged with the import; neutral Auction Houses are not supported.
@@ -823,20 +692,15 @@ function ns.Database.Init()
   end
   ownMarket = EnsureMarket(ownRealm, faction)
   for at, scan in pairs(ownMarket.scans) do
-    if type(at) ~= "number" or not IsSavedScan(scan) then
+    if type(at) ~= "number" or type(scan) ~= "table" or (scan.kind ~= "full" and scan.kind ~= "quick") then
       ownMarket.scans[at] = nil
     end
   end
 
-  local imported, importedVendorPrices, importedSales = ReadImport(realm, faction, ownRealm.region)
-  db = MergeMarket(ownMarket, imported or { meta = {}, items = {}, scans = {}, quickScans = {} })
+  local imported, importedSales = ReadImport(realm, faction, ownRealm.region)
+  db = MergeMarket(ownMarket, imported)
   ns.Profile.Stage("Login", "Database")
-  local mergedVendorPrices = MergeVendorPrices(
-    { [faction] = ownRealm.vendorPrices[faction] },
-    { [faction] = AsTable(importedVendorPrices)[faction] }
-  )
-  vendorPrices = mergedVendorPrices[faction] or {}
-  sales = AsTable(importedSales)
+  sales = importedSales
   -- The view keeps what it needs, so the rest of the loaded import can be collected.
   _G.ARBITRAGE_IMPORT = nil
 
@@ -845,7 +709,8 @@ function ns.Database.Init()
   end
   ChooseBuyoutSources()
 
-  ownVendorPrices = EnsureVendorPrices(ownRealm, faction)
+  ownRealm.vendorPrices[faction] = AsTable(ownRealm.vendorPrices[faction])
+  vendorPrices = ownRealm.vendorPrices[faction]
 end
 
 ---@param timestamp number
@@ -869,11 +734,6 @@ local function PruneView(cutoff, checkpoint)
     end
     checkpoint()
   end
-  for at in pairs(db.scans) do
-    if at < cutoff then
-      db.scans[at] = nil
-    end
-  end
 end
 
 -- The scan is written as text a piece at a time, then the saved scans take it whole in one frame
@@ -885,7 +745,7 @@ end
 ---@return number count items with a market value
 function ns.Database.SaveScan(columns, timestamp, checkpoint)
   checkpoint = checkpoint or Noop
-  local cutoff = timestamp - PRUNE_DAYS * DAY
+  local cutoff = timestamp - WINDOW_DAYS * DAY
   for at, scan in pairs(ownMarket.scans) do
     if scan.kind == "full" and at < cutoff then
       ownMarket.scans[at] = nil
@@ -904,7 +764,6 @@ function ns.Database.SaveScan(columns, timestamp, checkpoint)
   local firstDay = ScanDay(time() - WINDOW_DAYS * DAY)
   AddColumns(db.items, columns, timestamp, firstDay)
   db.scans[timestamp] = true
-  db.meta.lastScan = timestamp
   db.buyouts.own = { at = timestamp, prices = prices }
   -- An older quick scan can't win any more, so its Buyouts go; when it ran is kept.
   if db.buyouts.quick and db.buyouts.quick.at <= timestamp then
@@ -962,7 +821,7 @@ end
 ---@return boolean saved
 function ns.Database.SaveQuickScan(buyouts, quantities, timestamp, checkpoint)
   local ownAt = db.buyouts.own and db.buyouts.own.at or 0
-  if timestamp <= ownAt or (db.latestQuickScan and timestamp < db.latestQuickScan) then
+  if timestamp <= ownAt or timestamp < (NewestSavedScan(ownMarket, "quick") or 0) then
     return false
   end
 
@@ -979,7 +838,6 @@ function ns.Database.SaveQuickScan(buyouts, quantities, timestamp, checkpoint)
 
   AddColumns(db.items, columns, timestamp, ScanDay(time() - WINDOW_DAYS * DAY))
   db.buyouts.quick = { at = timestamp, prices = buyouts }
-  db.latestQuickScan = timestamp
   ChooseBuyoutSources()
   return true
 end
@@ -1167,7 +1025,6 @@ function ns.Database.RecordVendorPrice(itemID, unitPrice)
     return
   end
   local key = tostring(itemID)
-  ownVendorPrices[key] = math.min(ownVendorPrices[key] or unitPrice, unitPrice)
   vendorPrices[key] = math.min(vendorPrices[key] or unitPrice, unitPrice)
 end
 
@@ -1189,7 +1046,7 @@ end
 ---@return ArbitrageDatabaseStatus
 function ns.Database.GetStatus()
   local cutoff = time() - WINDOW_DAYS * DAY
-  local latestScan = db.meta.lastScan
+  local latestScan
   local recentScanCount = 0
   for timestamp in pairs(db.scans) do
     latestScan = math.max(latestScan or 0, timestamp)
@@ -1206,7 +1063,7 @@ function ns.Database.GetStatus()
   return {
     itemCount = itemCount,
     latestScan = latestScan,
-    latestQuickScan = db.latestQuickScan,
+    latestQuickScan = NewestSavedScan(ownMarket, "quick"),
     recentScanCount = recentScanCount,
   }
 end

@@ -88,8 +88,8 @@ local NEUTRAL_AUCTION_HOUSE_MAPS = {
 local Print = ns.Print
 
 -- Arbitrage prices only the player's faction Auction House: neutral ones keep separate prices,
--- take a larger cut, and are missing from TradeSkillMaster's data. Scanning one would mix its
--- prices into the faction's, so it is refused instead.
+-- take a larger cut, and aren't synced. Scanning one would mix its prices into the faction's, so
+-- it is refused instead.
 ---@return boolean
 function ns.Scan.IsAtNeutralAuctionHouse()
   local mapID = C_Map.GetBestMapForUnit("player")

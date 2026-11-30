@@ -142,10 +142,8 @@ function Data.SessionTime(market, realm, faction)
   )
   local import = ARBITRAGE_IMPORT and ARBITRAGE_IMPORT.realms and ARBITRAGE_IMPORT.realms[realm]
   local synced = import and import.markets and import.markets[faction]
-  if synced and synced.meta and synced.meta.lastScan then
-    newest = math.max(newest, synced.meta.lastScan)
-  end
-  return newest + 1800
+  local snapshots = synced and synced.scans or {}
+  return math.max(newest, snapshots[#snapshots] or 0) + 1800
 end
 
 -- Every item ID the market's own and synced prices name, and the ones that come in random
@@ -292,8 +290,8 @@ end
 Data.SavedScan = SavedScan
 
 -- Roughly one player's saved data: 7,000 items, 1,600 of them gear in about 24 random enchants
--- each, full-scanned 15 times over a week and quick-scanned 8 times, with a month of synced prices,
--- region-wide sales, and 150 recipes across two characters.
+-- each, full-scanned 15 times over a week and quick-scanned 8 times, with fifteen days of hourly
+-- synced snapshots, region-wide sales, and 150 recipes across two characters.
 ---@return string realm, string faction
 function Data.Synthesize()
   local realmName, faction = "PvP", "Horde"
@@ -358,10 +356,8 @@ function Data.Synthesize()
   end
 
   -- Eight quick scans over the days before the last full scan, each seeing item IDs only.
-  local quickTimes = {}
   for scan = 1, 8 do
     local at = lastScan - scan * 7 * 3600 - 900
-    quickTimes[#quickTimes + 1] = at
     local columns = { keys = {}, buyouts = {}, quantities = {} }
     for index, itemID in ipairs(plain) do
       if Hash(index * 83 + scan) < 0.8 then
@@ -374,7 +370,6 @@ function Data.Synthesize()
     end
     savedScans[at] = SavedScan("quick", columns)
   end
-  table.sort(quickTimes)
 
   local vendorPrices = {}
   for index = 1, #plain, 31 do
@@ -395,46 +390,33 @@ function Data.Synthesize()
     },
   }
 
-  -- Synced prices: the account's scans and hourly TradeSkillMaster snapshots, as each item's days,
-  -- and a few thousand items only TradeSkillMaster lists. TradeSkillMaster records market values
-  -- and Buyouts; only the account's scans count units.
+  -- Synced prices: fifteen days of Blizzard's hourly snapshots, as each item's days, with a few
+  -- thousand items the account never saw listed. Each snapshot records every value of every item
+  -- it lists, so a day counts its snapshots once for all three.
   local syncedScans = {}
-  for _, at in ipairs(scanTimes) do
-    syncedScans[#syncedScans + 1] = at
+  for hour = 15 * 24 - 1, 0, -1 do
+    syncedScans[#syncedScans + 1] = lastScan - hour * 3600
   end
-  for hour = 1, 68 do
-    syncedScans[#syncedScans + 1] = lastScan - hour * 3 * 3600 - 1800
-  end
-  table.sort(syncedScans)
   for index = 1, 4202 do
     local key = tostring(300000 + index * 7)
     keys[#keys + 1] = key
     basePrices[key] = math.floor(10 ^ (1.3 + Hash(index * 23) * 5))
   end
-  local syncedItems, itemBuyouts, variantBuyouts = {}, {}, {}
+  local syncedItems = {}
   for index, key in ipairs(keys) do
     local history = { lastScan - math.floor(Hash(index * 59) * 3) * DAY }
-    local dayCount = 1 + math.floor(Hash(index * 43) ^ 0.8 * 9)
+    local dayCount = 1 + math.floor(Hash(index * 43) ^ 0.8 * 14)
     for offset = dayCount - 1, 0, -1 do
-      local count = 1 + math.floor(Hash(index * 47 + offset) * 8)
+      local count = 1 + math.floor(Hash(index * 47 + offset) * 24)
       local value = math.floor(basePrices[key] * (0.85 + 0.3 * Hash(index * 53 + offset)))
-      local own = math.max(1, math.floor(count / 3))
       local listings = 1 + math.floor(Hash(index * 61 + offset) ^ 3 * 60)
       local position = #history
       history[position + 1] = today - offset
       history[position + 2] = value * count * 1024 + count
       history[position + 3] = math.floor(value * 0.92) * count * 1024 + count
-      history[position + 4] = listings * 8 * own * 1024 + own
+      history[position + 4] = listings * 8 * count * 1024 + count
     end
     syncedItems[key] = history
-    local buyout = latestBuyouts[key]
-    if buyout then
-      if key:find("^equip:") then
-        variantBuyouts[key] = buyout
-      else
-        itemBuyouts[key] = buyout
-      end
-    end
   end
 
   -- TradeSkillMaster's region-wide sales, for about as many items as it publishes.
@@ -443,29 +425,27 @@ function Data.Synthesize()
     local key = keys[1 + (index * 7) % #keys]
     local itemID = tonumber(key)
     if itemID then
-      sales[itemID] = { math.floor(basePrices[key] * 0.9), math.floor(Hash(index * 101) * 1000) / 1000 }
+      sales[itemID] = {
+        math.floor(basePrices[key] * 0.9),
+        math.floor(Hash(index * 101) * 1000) / 1000,
+        math.floor(Hash(index * 103) * 500000) / 1000,
+      }
     end
   end
 
   ARBITRAGE_IMPORT = {
-    __version = 5,
+    __version = 6,
     meta = {},
     realms = {
       [realmName] = {
         region = 1,
         markets = {
           [faction] = {
-            meta = { lastScan = lastScan },
             scans = syncedScans,
-            quickScans = quickTimes,
             items = syncedItems,
-            buyouts = {
-              items = { at = lastScan, prices = itemBuyouts },
-              variants = { at = lastScan, prices = variantBuyouts },
-            },
+            buyouts = { at = lastScan, prices = latestBuyouts },
           },
         },
-        vendorPrices = { [faction] = vendorPrices },
       },
     },
     regions = { [1] = { at = lastScan - 3600, items = sales } },
