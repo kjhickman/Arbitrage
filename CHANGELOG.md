@@ -29,6 +29,9 @@
 - With What's Training installed, its tab in the professions window shows each recipe's profit per item beside its name, with its costs on hover. It follows **Show Crafting Window Profits** and **Minimum Profit**, and a profit that would crowd the name shows only on hover.
 - Add any item to the Shopping List, not just crafts. In the Database tab, right-click an item, or use Add to List in its details, which counts items rather than crafts. In the Auction House's Buy tab, **Add to Shopping List** sits under Buy Now for a commodity, adding the quantity you've typed, and beside your gold for any other item, and right-clicking a result offers it after Favorites. Arbitrage says in chat what it added from the Buy tab.
 - Items you add are listed after your crafts, and what they need adds to what your crafts use. One a character can craft is made or bought, whichever costs less at Current prices, switches like any material, and is chosen again by Re-choose make/buy after Refresh Prices. One nobody can make is always bought.
+- Read the Companion's new synced prices: Blizzard's hourly Auction House snapshots for Typical and Current, random-enchant gear included. Needs the matching Companion update; until it updates, Arbitrage uses only your own scans.
+- With synced prices, your own scans count only when they're newer than the newest synced snapshot, which already covers the Auction House up to then. Logging in no longer reads back every scan you've saved.
+- Keep your scans for 14 days instead of 30, the same as the Typical price looks back. Items no scan has listed in 14 days lose their Last Seen.
 
 ### Companion
 
