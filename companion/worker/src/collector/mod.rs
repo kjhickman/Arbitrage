@@ -10,7 +10,7 @@ mod storage;
 
 use std::{cell::Cell, collections::BTreeMap};
 
-use arbitrage_shared::DbKey;
+use arbitrage_shared::{DbKey, MarketId, Region};
 use worker::{
     Bucket, Date, DurableObject, Env, Error, Request, Response, Result, State, Storage,
     durable_object,
@@ -18,7 +18,7 @@ use worker::{
 
 use self::{
     fetch::Fetched,
-    houses::{Document, House, Market, Region},
+    houses::{Document, House},
     pricing::{Priced, Snapshot},
 };
 use crate::{auth::battlenet::HttpBattleNetClient, tsm};
@@ -120,8 +120,8 @@ enum Outcome {
 
 async fn collect_auctions(bucket: &Bucket, storage: &Storage, regions: &[Region], token: &str) {
     let mut tally = Tally::default();
-    'regions: for region in regions {
-        for house in region.houses() {
+    'regions: for &region in regions {
+        for house in houses::houses(region) {
             match collect_house(bucket, storage, &house, token).await {
                 Ok(Outcome::Unchanged) => tally.unchanged += 1,
                 Ok(Outcome::Collected) => tally.collected += 1,
@@ -205,7 +205,7 @@ async fn collect_house(
     if let Some(market) = house.market {
         snapshot.read(&fetch::bytes(&body))?;
         drop(body);
-        add_to_market(bucket, &market, at, &snapshot.price()).await?;
+        add_to_market(bucket, market, at, &snapshot.price()).await?;
     }
 
     storage.put(&auctions_url, &auctions_modified).await?;
@@ -238,29 +238,27 @@ fn modified(response: &Fetched) -> Result<(String, u64)> {
 
 async fn add_to_market(
     bucket: &Bucket,
-    market: &Market,
+    market: MarketId,
     at: u64,
     prices: &BTreeMap<DbKey, Priced>,
 ) -> Result<()> {
-    let today = storage::read_json(bucket, &market.today_key()).await?;
+    let today_key = houses::today_key(market);
+    let today = storage::read_json(bucket, &today_key).await?;
     let Some(update) = market_files::add_snapshot(today, at, prices) else {
-        worker::console_warn!(
-            "Collector skipped a snapshot from before {}",
-            market.today_key()
-        );
+        worker::console_warn!("Collector skipped a snapshot from before {today_key}");
         return Ok(());
     };
 
     // Each file is whole on its own, so a retry after any failure rewrites the same contents.
     if let Some(finished) = &update.finished {
-        storage::write_json(bucket, market.day_key(finished.day), finished).await?;
+        storage::write_json(bucket, houses::day_key(market, finished.day), finished).await?;
     }
     for day in update.expired {
-        bucket.delete(market.day_key(day)).await?;
+        bucket.delete(houses::day_key(market, day)).await?;
     }
-    storage::write_json(bucket, market.today_key(), &update.today).await?;
+    storage::write_json(bucket, today_key, &update.today).await?;
     if let Some(latest) = &update.latest {
-        storage::write_json(bucket, market.latest_key(), latest).await?;
+        storage::write_json(bucket, houses::latest_key(market), latest).await?;
     }
     Ok(())
 }
@@ -268,7 +266,7 @@ async fn add_to_market(
 async fn collect_sales(bucket: &Bucket, storage: &Storage, regions: &[Region]) {
     for &region in regions {
         if let Err(error) = collect_region_sales(bucket, storage, region).await {
-            worker::console_error!("Collector failed on {} sales: {error}", region.slug);
+            worker::console_error!("Collector failed on {region} sales: {error}");
         }
     }
 }
@@ -276,7 +274,7 @@ async fn collect_sales(bucket: &Bucket, storage: &Storage, regions: &[Region]) {
 /// Archives a region's new TSM sales file and replaces its sales. TSM answers an unchanged file
 /// with a 304, so it's checked every poll.
 async fn collect_region_sales(bucket: &Bucket, storage: &Storage, region: Region) -> Result<()> {
-    let url = region.sales_url();
+    let url = houses::sales_url(region);
     let known: Option<String> = storage.get(&url).await?;
     let headers: Vec<(&str, &str)> = known
         .as_deref()
@@ -297,8 +295,9 @@ async fn collect_region_sales(bucket: &Bucket, storage: &Storage, region: Region
     let sales = tsm::sales::parse(&csv)
         .map_err(|error| Error::RustError(format!("the sales file didn't parse: {error:?}")))?;
     if let Some(sales) = sales {
-        storage::archive(bucket, region.sales_archive_key(sales.at.get()), &body).await?;
-        storage::write_json(bucket, region.sales_key(), &sales).await?;
+        let key = houses::sales_archive_key(region, sales.at.get());
+        storage::archive(bucket, key, &body).await?;
+        storage::write_json(bucket, houses::sales_key(region), &sales).await?;
     }
     if let Some(etag) = etag {
         storage.put(&url, etag).await?;
