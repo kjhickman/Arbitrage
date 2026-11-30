@@ -6,21 +6,19 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     database::{Copper, Count, DbKey, Faction, ItemId, Timestamp},
-    import::BuyoutList,
     sync::{PayloadError, classify_json_error, expect_schema},
 };
 
 /// The JSON `schema` of [`SyncRequest`], which companions that upload scans speak.
 const SYNC_SCHEMA_VERSION: u32 = 4;
 
-/// One realm/faction market's local scans pivoted from `Arbitrage.lua`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MarketScans {
-    pub region: u32,
-    pub realm: String,
-    pub market: Faction,
-    pub last_played: Option<Timestamp>,
-    pub scans: Vec<Scan>,
+/// The buyouts one scan saw for some kind of item, and when it ran. An item of that kind missing
+/// from the list wasn't listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuyoutList {
+    pub at: Timestamp,
+    pub prices: BTreeMap<DbKey, Copper>,
 }
 
 /// What made a scan. A full scan reads every auction; a quick scan reads the browse list, which
@@ -117,14 +115,6 @@ fn json(prices: &BTreeMap<DbKey, Copper>) -> String {
 pub struct CachedScan {
     pub id: String,
     pub scan: Scan,
-}
-
-impl CachedScan {
-    /// Whether the scan is a TSM snapshot rather than a player's.
-    #[must_use]
-    pub fn is_tsm(&self) -> bool {
-        self.id.starts_with("tsm:")
-    }
 }
 
 /// One item's region-wide sales, from TSM: its average sale price, and the share of its auctions
@@ -328,14 +318,11 @@ impl SyncRequest {
 #[cfg(test)]
 mod tests {
     use super::{
-        BuyoutUpdate, CachedScan, MarketSyncRequest, MarketSyncResponse, OwnScanSummary,
-        PayloadError, RegionSales, RegionSyncRequest, Sale, Scan, ScanKind, SyncRequest,
-        SyncResponse, VendorPrices, scan_id,
+        BuyoutList, BuyoutUpdate, CachedScan, MarketSyncRequest, MarketSyncResponse,
+        OwnScanSummary, PayloadError, RegionSales, RegionSyncRequest, Sale, Scan, ScanKind,
+        SyncRequest, SyncResponse, VendorPrices, scan_id,
     };
-    use crate::{
-        database::{Copper, Count, DbKey, Faction, ItemId, Timestamp},
-        import::BuyoutList,
-    };
+    use crate::database::{Copper, Count, DbKey, Faction, ItemId, Timestamp};
     use std::collections::BTreeMap;
 
     const NOW: u64 = 1_700_000_000;

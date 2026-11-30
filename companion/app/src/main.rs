@@ -25,6 +25,7 @@ use winit::{
 
 mod cache;
 mod icon;
+mod import;
 mod keychain;
 mod launch_at_login;
 mod saved_variables;
@@ -41,11 +42,14 @@ const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_mins(10);
 const AUTOMATIC_UPDATE_INTERVAL: Duration = Duration::from_hours(24);
 const SYNC_RETRY_INTERVAL: Duration = Duration::from_mins(5);
-/// How long after a sync the Companion syncs again on its own, so the game loads recent prices at
-/// login instead of those from the last logout.
-const SYNC_INTERVAL: chrono::TimeDelta = chrono::TimeDelta::minutes(30);
-/// How often to check whether a sync is due. Checking the clock, rather than sleeping the whole
-/// interval, syncs within a minute of the computer waking if the interval passed while it slept.
+/// When each hour the Companion syncs on its own, in seconds past the hour, so the game loads
+/// recent prices at login instead of those from the last logout. Every region's newest snapshot
+/// reaches the Worker by :50.
+const SYNC_SECOND: i64 = 50 * 60;
+/// How far past [`SYNC_SECOND`] a Companion may pick, so they don't all sync at once.
+const SYNC_SPREAD_SECONDS: u16 = 9 * 60;
+/// How often to check whether a sync is due. Checking the clock, rather than sleeping until the
+/// sync time, syncs within a minute of the computer waking if the time passed while it slept.
 const SYNC_CHECK_INTERVAL: Duration = Duration::from_mins(1);
 const LOADED_IN_GAME: &str = "WoW loads it at login or /reload";
 
@@ -107,6 +111,8 @@ struct Application {
     battletag: Option<String>,
     account_id: Option<String>,
     sync_needed: bool,
+    /// This Companion's sync time, in seconds past the hour.
+    sync_second: i64,
     sync_error: Option<sync::SyncError>,
     /// True while a retry is waiting, so repeated failures do not stack timers.
     sync_retry_scheduled: bool,
@@ -142,6 +148,7 @@ impl Application {
             battletag: None,
             account_id: None,
             sync_needed: false,
+            sync_second: pick_sync_second(),
             sync_error: None,
             sync_retry_scheduled: false,
             update: Update::Idle,
@@ -600,7 +607,9 @@ impl Application {
 
     fn sync_if_due(&mut self) {
         // A failed sync waits for its retry, the next save, or a sign-in, as its error decides.
-        if self.sync_error.is_none() && sync_due(self.settings.last_synced, Utc::now()) {
+        if self.sync_error.is_none()
+            && sync_due(self.settings.last_synced, Utc::now(), self.sync_second)
+        {
             self.start_sync();
         }
     }
@@ -954,9 +963,18 @@ fn automatic_update_delay(last_check: Option<DateTime<Utc>>, now: DateTime<Utc>)
         .min(AUTOMATIC_UPDATE_INTERVAL)
 }
 
-/// Whether [`SYNC_INTERVAL`] has passed since the last sync.
-fn sync_due(last_synced: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
-    last_synced.is_none_or(|at| now - at >= SYNC_INTERVAL)
+/// A sync time somewhere in the minutes after [`SYNC_SECOND`].
+fn pick_sync_second() -> i64 {
+    // Without randomness, the bytes stay zero and the Companion syncs at SYNC_SECOND.
+    let mut bytes = [0; 2];
+    let _ = getrandom::getrandom(&mut bytes);
+    SYNC_SECOND + i64::from(u16::from_le_bytes(bytes) % (SYNC_SPREAD_SECONDS + 1))
+}
+
+/// Whether the hour's sync time has passed since the last sync.
+fn sync_due(last_synced: Option<DateTime<Utc>>, now: DateTime<Utc>, second: i64) -> bool {
+    let passed = now.timestamp() - (now.timestamp() - second).rem_euclid(3_600);
+    last_synced.is_none_or(|at| at.timestamp() < passed)
 }
 
 fn last_synced_label<Tz: TimeZone>(at: Option<DateTime<Tz>>) -> String
@@ -1006,13 +1024,15 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn a_sync_is_due_half_an_hour_after_the_last() {
-        let now = Utc.with_ymd_and_hms(2026, 9, 25, 22, 0, 0).unwrap();
-        let ago = |minutes| Some(now - chrono::Duration::minutes(minutes));
+    fn a_sync_is_due_once_the_hours_sync_time_has_passed_since_the_last() {
+        let at = |hour, minute| Some(Utc.with_ymd_and_hms(2026, 9, 25, hour, minute, 0).unwrap());
+        let due = |last, now: Option<DateTime<Utc>>| sync_due(last, now.unwrap(), 50 * 60);
 
-        assert!(sync_due(None, now));
-        assert!(!sync_due(ago(29), now));
-        assert!(sync_due(ago(30), now));
+        assert!(due(None, at(22, 0)));
+        assert!(due(at(22, 49), at(22, 55)));
+        assert!(!due(at(22, 50), at(22, 55)));
+        assert!(!due(at(21, 51), at(22, 45)));
+        assert!(due(at(21, 49), at(22, 45)));
     }
 
     #[test]

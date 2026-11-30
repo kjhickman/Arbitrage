@@ -2,10 +2,12 @@ mod codec;
 mod locate;
 mod lua;
 
+pub use codec::PlayedMarket;
 pub use locate::{FILE_NAME, LocateError, locate, product_roots};
 
-use arbitrage_shared::{Database, Import, ItemId};
-use codec::DecodeError;
+use crate::import::Import;
+use arbitrage_shared::ItemId;
+use codec::UnsupportedVersion;
 use std::{
     collections::BTreeSet,
     fmt,
@@ -25,7 +27,7 @@ const DATA_TOC_NAME: &str = "Arbitrage_Data.toc";
 const DATA_TOC: &[u8] = b"\
 ## Interface: 16001
 ## Title: Arbitrage Data
-## Notes: Synced scan database, loaded at login or /reload
+## Notes: Synced prices, loaded at login or /reload
 ## Author: kjhickman
 ## IconTexture: Interface\\AddOns\\Arbitrage\\media\\icon
 
@@ -38,7 +40,7 @@ pub enum LoadError {
     Syntax(lua::Error),
     MissingDatabase,
     DuplicateDatabase,
-    Decode(DecodeError),
+    Decode(UnsupportedVersion),
 }
 
 impl fmt::Display for LoadError {
@@ -191,17 +193,17 @@ fn product_root_from_saved_variables(path: &Path) -> Option<PathBuf> {
 /// What the companion reads of the account's `Arbitrage.lua`.
 #[derive(Debug)]
 pub struct Saved {
-    pub database: Database,
+    pub markets: Vec<PlayedMarket>,
     /// Items the addon has seen to be grey, which the import leaves out.
     pub grey_items: BTreeSet<ItemId>,
 }
 
-/// Reads the account's own database out of its `Arbitrage.lua`; the file is never written.
+/// Reads the markets the account has played out of its `Arbitrage.lua`; the file is never written.
 pub fn load(path: &Path) -> Result<Saved, LoadError> {
     let source = fs::read(path).map_err(LoadError::Read)?;
     let spans = statement_spans(&source)?;
     let value = lua::parse_value(&source[spans.database]).map_err(LoadError::Syntax)?;
-    let database = codec::decode(&value).map_err(LoadError::Decode)?;
+    let markets = codec::decode_markets(&value).map_err(LoadError::Decode)?;
     drop(value);
     let grey_items = spans
         .grey_items
@@ -209,7 +211,7 @@ pub fn load(path: &Path) -> Result<Saved, LoadError> {
         .map(|value| codec::decode_grey_items(&value))
         .unwrap_or_default();
     Ok(Saved {
-        database,
+        markets,
         grey_items,
     })
 }
@@ -326,14 +328,13 @@ pub mod temp {
 #[cfg(test)]
 mod tests {
     use super::{
-        LoadError, PublishError, load, publish_import, resolve_addon_directory_with, temp,
+        LoadError, PlayedMarket, PublishError, codec, load, publish_import,
+        resolve_addon_directory_with, temp,
     };
-    use arbitrage_shared::{
-        Copper, DayTotals, DbKey, Faction, Import, ImportItem, ImportMarket, ImportRealm, ItemId,
-        Scan, Timestamp,
-    };
+    use crate::import::Import;
+    use arbitrage_shared::{Faction, ItemId, Timestamp};
     use std::{
-        collections::{BTreeMap, BTreeSet},
+        collections::BTreeSet,
         fs::{self, File},
         io,
         path::{Path, PathBuf},
@@ -371,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn the_crlf_fixture_loads_with_integer_scan_keys_and_market_meta() {
+    fn the_crlf_fixture_loads_its_markets_and_grey_items() {
         assert!(FIXTURE.starts_with(b"\r\n"));
         assert!(
             !FIXTURE
@@ -381,32 +382,15 @@ mod tests {
 
         let account = Account::from_fixture("fixture-parse");
         let saved = load(&account.path).expect("the fixture should load");
-        let database = &saved.database;
-        let realm = &database.realms["Test Realm"];
-        let market = &realm.markets[&Faction::Alliance];
-        let copper = |value| Copper::new(value).unwrap();
 
-        assert_eq!(database.last_replicate_scan, Timestamp::new(1_700_000_000));
-        assert_eq!(realm.region, 1);
-        assert_eq!(market.last_played, Timestamp::new(1_700_000_050));
         assert_eq!(
-            market.scans,
-            vec![
-                Scan {
-                    at: Timestamp::new(1_699_913_700).unwrap(),
-                    market_values: BTreeMap::from([(DbKey::new("2589"), copper(1_300))]),
-                    ..Scan::default()
-                },
-                Scan {
-                    at: Timestamp::new(1_700_000_100).unwrap(),
-                    market_values: BTreeMap::from([
-                        (DbKey::new("2589"), copper(1_234)),
-                        (DbKey::new("equip:12345:1234"), copper(50_000)),
-                    ]),
-                    buyouts: Some(BTreeMap::from([(DbKey::new("2589"), copper(1_200))])),
-                    ..Scan::default()
-                },
-            ]
+            saved.markets,
+            vec![PlayedMarket {
+                region: 1,
+                realm: "Test Realm".to_owned(),
+                faction: Faction::Alliance,
+                last_played: Timestamp::new(1_700_000_050),
+            }]
         );
         assert_eq!(
             saved.grey_items,
@@ -442,41 +426,11 @@ mod tests {
         bytes
     }
 
+    /// An import with one market, which `codec`'s tests write out in full.
     fn publish_import_data() -> Import {
-        let at = Timestamp::new(1_000).unwrap();
-        Import {
-            realms: BTreeMap::from([(
-                "Test Realm".to_owned(),
-                ImportRealm {
-                    region: 1,
-                    markets: BTreeMap::from([(
-                        Faction::Alliance,
-                        ImportMarket {
-                            last_scan: Some(at),
-                            item_buyouts: None,
-                            variant_buyouts: None,
-                            scans: BTreeSet::from([at]),
-                            quick_scans: BTreeSet::new(),
-                            items: BTreeMap::from([(
-                                DbKey::new("2589"),
-                                ImportItem {
-                                    latest: at,
-                                    days: BTreeMap::from([(
-                                        0,
-                                        DayTotals {
-                                            market_value: 40 * 1024 + 1,
-                                            ..DayTotals::default()
-                                        },
-                                    )]),
-                                },
-                            )]),
-                        },
-                    )]),
-                    vendor_prices: BTreeMap::new(),
-                },
-            )]),
-            regions: BTreeMap::new(),
-        }
+        let mut import = Import::default();
+        import.market_mut(1, "PvP", Faction::Alliance);
+        import
     }
 
     fn product_with_addon(label: &str) -> (temp::Dir, PathBuf, PathBuf) {
@@ -513,39 +467,12 @@ mod tests {
     const EXPECTED_TOC: &[u8] = b"\
 ## Interface: 16001
 ## Title: Arbitrage Data
-## Notes: Synced scan database, loaded at login or /reload
+## Notes: Synced prices, loaded at login or /reload
 ## Author: kjhickman
 ## IconTexture: Interface\\AddOns\\Arbitrage\\media\\icon
 
 Database.lua
 ";
-
-    const EXPECTED_DATABASE: &[u8] = concat!(
-        "ARBITRAGE_IMPORT = {\n",
-        "[\"__version\"] = 5,\n",
-        "[\"meta\"] = {\n},\n",
-        "[\"realms\"] = {\n",
-        "[\"Test Realm\"] = {\n",
-        "[\"region\"] = 1,\n",
-        "[\"markets\"] = {\n",
-        "[\"Alliance\"] = {\n",
-        "[\"meta\"] = {\n[\"lastScan\"] = 1000,\n},\n",
-        "[\"scans\"] = {\n1000,\n},\n",
-        "[\"quickScans\"] = {\n},\n",
-        "[\"items\"] = {\n},\n",
-        "[\"buyouts\"] = {\n},\n",
-        "},\n",
-        "},\n",
-        "[\"vendorPrices\"] = {\n},\n",
-        "},\n",
-        "},\n",
-        "[\"regions\"] = {\n},\n",
-        "};\n",
-        "(function(t)\n",
-        "t[\"2589\"] = {1000,0,40961,0,0}\n",
-        "end)(ARBITRAGE_IMPORT[\"realms\"][\"Test Realm\"][\"markets\"][\"Alliance\"][\"items\"]);\n",
-    )
-    .as_bytes();
 
     #[test]
     fn publish_import_writes_the_merged_database_next_to_the_toc() {
@@ -562,7 +489,7 @@ Database.lua
         );
         assert_eq!(
             fs::read(&import_path).expect("the import file should be readable"),
-            EXPECTED_DATABASE
+            codec::encode_import(&import)
         );
         let _ = root;
     }
@@ -618,7 +545,7 @@ Database.lua
 
         assert_eq!(
             fs::read(&import_path).expect("the import file should be readable"),
-            EXPECTED_DATABASE
+            codec::encode_import(&import)
         );
     }
 
