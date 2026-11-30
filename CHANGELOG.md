@@ -47,8 +47,8 @@
 
 ### Worker
 
-- Add scans from a few trusted players to every Companion's synced prices for their realm and faction. A trusted player's Full Scan stands in for TradeSkillMaster's prices in its hour, their Quick Scans refresh Current prices, and their scans price random-enchant gear, which TradeSkillMaster leaves out. Everyone else's scans still sync only to their own PCs.
-- Stop one player's scans from hiding TradeSkillMaster's prices for an item from everyone else on the realm. Random-enchant gear outside the built-in list shows TradeSkillMaster's price, which blends every enchant, until a synced Full Scan lists its enchants again.
+- Collect Blizzard's hourly Auction House snapshots for every realm and faction, random-enchant gear included, and TradeSkillMaster's region-wide sales into R2.
+- Serve up to 14 days of market history, the latest prices, and region-wide sales to updated Companions, with per-account rate limiting. Keep serving the previous sync format beside it until older Companions update.
 
 ## v0.8.7
 
