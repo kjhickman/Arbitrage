@@ -32,7 +32,10 @@
 
 ### Companion
 
-- Sync every 30 minutes as well as whenever the game saves, so logging in loads prices from the last half hour instead of from when you last logged out. After the computer sleeps, the Companion syncs within a minute of waking if a sync is due.
+- Sync Blizzard's hourly Auction House prices for each realm and faction you've played in the last week, with 14 days of history, and region-wide sales from TradeSkillMaster. Prices no longer come from TradeSkillMaster's realm data or from anyone's scans, and random-enchant gear is priced by its enchant like any other item.
+- Stop uploading your scans and vendor prices, so they no longer sync between your PCs. Your own scans still count in game on the PC that made them.
+- Sync once an hour, late in the hour once every region's newest prices are in, as well as whenever the game saves, so logging in loads prices from the last hour instead of from when you last logged out. After the computer sleeps, the Companion syncs within a minute of waking if a sync is due.
+- Needs the matching Arbitrage update: older versions of the addon can't read the Companion's new synced prices.
 - Leave the synced prices file alone when a sync changes nothing, instead of rewriting it.
 
 ### Worker
