@@ -2,14 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    SYNC_SCHEMA_VERSION,
     database::{Copper, Count, DbKey, Faction, ItemId, Timestamp},
     import::BuyoutList,
+    sync::{PayloadError, classify_json_error, expect_schema},
 };
+
+/// The JSON `schema` of [`SyncRequest`], which companions that upload scans speak.
+const SYNC_SCHEMA_VERSION: u32 = 4;
 
 /// One realm/faction market's local scans pivoted from `Arbitrage.lua`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -270,26 +272,6 @@ pub struct ScanUploadRequest {
     pub scan: Scan,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PayloadError {
-    Syntax,
-    UnsupportedSchema(Option<u64>),
-    Malformed,
-}
-
-fn classify_json_error(error: &serde_json::Error) -> PayloadError {
-    if error.is_syntax() || error.is_eof() {
-        PayloadError::Syntax
-    } else {
-        PayloadError::Malformed
-    }
-}
-
-#[derive(Deserialize)]
-struct SchemaProbe {
-    schema: Option<Value>,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireSyncRequestRef<'a> {
@@ -320,13 +302,7 @@ impl SyncRequest {
     /// [`PayloadError::UnsupportedSchema`] when it carries another schema, and
     /// [`PayloadError::Malformed`] when it does not match this schema.
     pub fn from_json(text: &str) -> Result<Self, PayloadError> {
-        // The schema decides which reader owns the body, so it is read before anything else.
-        let probe: SchemaProbe =
-            serde_json::from_str(text).map_err(|error| classify_json_error(&error))?;
-        match probe.schema.as_ref().and_then(Value::as_u64) {
-            Some(schema) if schema == u64::from(SYNC_SCHEMA_VERSION) => {}
-            other => return Err(PayloadError::UnsupportedSchema(other)),
-        }
+        expect_schema(text, SYNC_SCHEMA_VERSION)?;
 
         let wire: WireSyncRequest =
             serde_json::from_str(text).map_err(|error| classify_json_error(&error))?;
