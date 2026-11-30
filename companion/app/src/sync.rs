@@ -1,32 +1,41 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     path::{Path, PathBuf},
+    thread,
+    time::Duration,
 };
 
 use arbitrage_shared::{
-    CachedScan, Faction, Import, ItemId, LocalDatabase, MarketScans, MarketSyncRequest,
-    MarketSyncResponse, OwnScanSummary, RegionSyncRequest, Scan, ScanUploadRequest, SyncRequest,
-    SyncResponse, Timestamp, pivot, scan_id,
+    ItemId, MarketId, Region,
+    sync::{Request, Response},
 };
 use chrono::{DateTime, Utc};
 use ureq::Agent;
 
 use crate::{
-    cache::{Cache, MarketCache},
-    saved_variables, sign_in,
+    cache::Cache,
+    import::Import,
+    saved_variables::{self, PlayedMarket},
+    sign_in,
 };
 
-const SYNC_RESPONSE_LIMIT: u64 = 32 * 1024 * 1024;
-const MAX_SYNC_ROUNDS: usize = 256;
-
-type MarketId = (u32, String, Faction);
+/// A response holds about 8 MB of files, and one larger file can come alone.
+const RESPONSE_LIMIT: u64 = 32 * 1024 * 1024;
+/// A first sync of every market takes about a hundred rounds.
+const MAX_ROUNDS: usize = 256;
+/// Markets played this recently are synced.
+const RECENT_PLAY_SECONDS: u64 = 7 * 86_400;
+const DAY_SECONDS: u64 = 86_400;
+/// How long to wait when the Worker says the account has synced too often this minute.
+const RATE_LIMITED_WAIT: Duration = Duration::from_mins(1);
 
 /// Why a sync failed, and whether trying again later could help.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncError {
     pub message: String,
-    /// Only a lost connection or a worker fault can pass on its own. Anything else waits for new
-    /// data, signing in, or an update, each of which starts a sync anyway.
+    /// Only a lost connection, a worker fault, or an unreadable cache file can pass on its own.
+    /// Anything else waits for new data, signing in, or an update, each of which starts a sync
+    /// anyway.
     pub retry: bool,
 }
 
@@ -61,48 +70,45 @@ fn run_with_cache(
     roots: &[PathBuf],
 ) -> Result<DateTime<Utc>, SyncError> {
     let saved = saved_variables::load(path).map_err(|error| error.to_string())?;
-    let grey = saved.grey_items;
-    let local = pivot::to_local(saved.database);
+    let now = u64::try_from(Utc::now().timestamp()).unwrap_or_default();
+    let markets = played_markets(&saved.markets, now);
+    let ids: BTreeSet<MarketId> = markets.iter().map(|&(id, _)| id).collect();
+    let regions: BTreeSet<Region> = markets
+        .iter()
+        .filter_map(|(_, market)| Region::from_number(market.region))
+        .collect();
+    cache.prune(&ids, now / DAY_SECONDS);
 
-    let mut markets_cache: BTreeMap<MarketId, MarketCache> = BTreeMap::new();
-    let mut healed_cache = false;
-
-    for _ in 0..MAX_SYNC_ROUNDS {
-        let request = build_sync_request(&local, cache, &mut markets_cache);
-        let text = post_json(
-            agent,
-            worker_url,
-            session,
-            &session.sync_path(),
-            request.to_json(),
-        )?;
-        let response = serde_json::from_str::<SyncResponse>(&text)
-            .map_err(|_| "The worker returned a database the addon cannot store.".to_owned())?;
-
-        match apply_sync_round(
-            agent,
-            worker_url,
-            session,
-            &local.markets,
-            cache,
-            &mut markets_cache,
-            &response,
-        )? {
-            RoundOutcome::Continue => continue,
-            RoundOutcome::Stalled => {
-                return Err("The worker did not finish syncing.".to_owned().into());
-            }
-            RoundOutcome::Done => {}
-        }
-
-        let Some(import) = build_import(&response, cache, &mut markets_cache, &grey) else {
-            if !healed_cache {
-                healed_cache = true;
+    for _ in 0..MAX_ROUNDS {
+        let request = Request {
+            markets: ids.iter().map(|&id| cache.market_request(id)).collect(),
+            regions: regions
+                .iter()
+                .map(|&region| cache.region_request(region))
+                .collect(),
+        };
+        let text = match post_json(agent, worker_url, session, request.to_json()) {
+            Ok(text) => text,
+            Err(Failure::Status(429)) => {
+                thread::sleep(RATE_LIMITED_WAIT);
                 continue;
             }
-            return Err("Could not read the local sync cache.".to_owned().into());
+            Err(failure) => return Err(failure.into()),
         };
+        let response = serde_json::from_str::<Response>(&text)
+            .map_err(|_| "The worker returned prices the addon cannot store.".to_owned())?;
+        cache
+            .store(&response)
+            .map_err(|_| "Could not update the local sync cache.".to_owned())?;
+        if response.more {
+            continue;
+        }
 
+        let import =
+            build_import(cache, &markets, &regions, &saved.grey_items).map_err(|_| SyncError {
+                message: "Could not read the local sync cache.".to_owned(),
+                retry: true,
+            })?;
         saved_variables::publish_import(path, &import, roots).map_err(|error| error.to_string())?;
         return Ok(Utc::now());
     }
@@ -110,311 +116,221 @@ fn run_with_cache(
     Err("The worker did not finish syncing.".to_owned().into())
 }
 
-fn build_sync_request(
-    local: &LocalDatabase,
-    cache: &Cache,
-    markets_cache: &mut BTreeMap<MarketId, MarketCache>,
-) -> SyncRequest {
-    let markets = local
-        .markets
+/// The markets played in the last week that have prices to sync, with the names the addon saves
+/// them by.
+fn played_markets(markets: &[PlayedMarket], now: u64) -> Vec<(MarketId, &PlayedMarket)> {
+    markets
         .iter()
-        .map(|market| {
-            let key = (market.region, market.realm.clone(), market.market);
-            let cached = markets_cache
-                .entry(key)
-                .or_insert_with(|| cache.market(market.region, &market.realm, market.market));
-            MarketSyncRequest {
-                region: market.region,
-                realm: market.realm.clone(),
-                market: market.market,
-                last_played: market.last_played,
-                own_scans: market
-                    .scans
-                    .iter()
-                    .map(|scan| OwnScanSummary {
-                        at: scan.at,
-                        kind: scan.kind,
-                        has_buyouts: scan.buyouts.is_some(),
-                    })
-                    .collect(),
-                have_scans: cached.have_scans(),
-                have_item_buyouts_at: cached.have_item_buyouts_at(),
-                have_variant_buyouts_at: cached.have_variant_buyouts_at(),
-            }
+        .filter(|market| {
+            market
+                .last_played
+                .is_some_and(|at| at.get() + RECENT_PLAY_SECONDS >= now)
         })
-        .collect();
-
-    let regions: BTreeSet<u32> = local.markets.iter().map(|market| market.region).collect();
-    let regions = regions
-        .into_iter()
-        .map(|region| RegionSyncRequest {
-            region,
-            have_sales_at: cache.region_sales(region).map(|sales| sales.at),
+        .filter_map(|market| {
+            MarketId::from_addon(market.region, &market.realm, market.faction)
+                .map(|id| (id, market))
         })
-        .collect();
-
-    // The worker keeps the lowest price per item, so sending them again each round changes nothing.
-    SyncRequest {
-        markets,
-        vendor_prices: local.vendor_prices.clone(),
-        regions,
-    }
-}
-
-enum RoundOutcome {
-    Done,
-    Continue,
-    Stalled,
-}
-
-fn apply_sync_round(
-    agent: &Agent,
-    worker_url: &str,
-    session: &sign_in::Session,
-    local_markets: &[MarketScans],
-    cache: &Cache,
-    markets_cache: &mut BTreeMap<MarketId, MarketCache>,
-    response: &SyncResponse,
-) -> Result<RoundOutcome, SyncError> {
-    let mut needs_another_round = false;
-    let mut made_progress = false;
-
-    for delta in &response.markets {
-        let key = (delta.region, delta.realm.clone(), delta.market);
-        let cached = markets_cache
-            .entry(key)
-            .or_insert_with(|| cache.market(delta.region, &delta.realm, delta.market));
-
-        if !delta.upload.is_empty() {
-            needs_another_round = true;
-            made_progress |=
-                upload_market_scans(agent, worker_url, session, local_markets, delta, cached)?;
-            continue;
-        }
-
-        if !delta.scans.is_empty() {
-            made_progress = true;
-        }
-        needs_another_round |= delta.more_scans;
-        cached
-            .apply_delta(delta)
-            .map_err(|_| "Could not update the local sync cache.".to_owned())?;
-    }
-    for sales in &response.regions {
-        cache
-            .put_region_sales(sales)
-            .map_err(|_| "Could not update the local sync cache.".to_owned())?;
-    }
-
-    Ok(if !needs_another_round {
-        RoundOutcome::Done
-    } else if made_progress {
-        RoundOutcome::Continue
-    } else {
-        RoundOutcome::Stalled
-    })
-}
-
-fn upload_market_scans(
-    agent: &Agent,
-    worker_url: &str,
-    session: &sign_in::Session,
-    local_markets: &[MarketScans],
-    delta: &MarketSyncResponse,
-    cached: &mut MarketCache,
-) -> Result<bool, SyncError> {
-    let mut uploaded_any = false;
-    for &at in &delta.upload {
-        for scan in local_scans_at(local_markets, delta.region, &delta.realm, delta.market, at) {
-            let upload_request = ScanUploadRequest {
-                region: delta.region,
-                realm: delta.realm.clone(),
-                market: delta.market,
-                scan: scan.clone(),
-            };
-            let body = serde_json::to_string(&upload_request)
-                .unwrap_or_else(|error| unreachable!("{error}"));
-            post_json(agent, worker_url, session, &session.sync_scan_path(), body)?;
-            uploaded_any = true;
-            // The worker names it the same way, so the next round does not send it back.
-            let _ = cached.put_scan(&CachedScan {
-                id: format!("own:{}", scan_id(scan)),
-                scan: scan.clone(),
-            });
-        }
-    }
-    Ok(uploaded_any)
+        .collect()
 }
 
 fn build_import(
-    response: &SyncResponse,
     cache: &Cache,
-    markets_cache: &mut BTreeMap<MarketId, MarketCache>,
+    markets: &[(MarketId, &PlayedMarket)],
+    regions: &BTreeSet<Region>,
     grey: &BTreeSet<ItemId>,
-) -> Option<Import> {
+) -> std::io::Result<Import> {
     let mut import = Import::default();
-    for delta in &response.markets {
-        let key = (delta.region, delta.realm.clone(), delta.market);
-        let Some(cached) = markets_cache.get_mut(&key) else {
-            continue;
-        };
-        if let Some(target) = import.market_mut(delta.region, &delta.realm, delta.market)
-            && cached.stream_into_import(target, grey).is_err()
-        {
-            return None;
+    for &(id, market) in markets {
+        let target = import.market_mut(market.region, &market.realm, market.faction);
+        cache.add_to_import(id, target, grey)?;
+    }
+    for &region in regions {
+        if let Some(sales) = cache.sales(region)? {
+            import.regions.insert(region as u32, sales);
         }
     }
-    import.add_vendor_prices(&response.vendor_prices, grey);
-    let regions: BTreeSet<u32> = import.realms.values().map(|realm| realm.region).collect();
-    for region in regions {
-        if let Some(sales) = cache.region_sales(region) {
-            import.regions.insert(region, sales);
-        }
-    }
-    Some(import)
+    Ok(import)
 }
 
-/// The market's scans at `at`: the worker names uploads by time, and a full and a quick scan could
-/// share one.
-fn local_scans_at<'a>(
-    markets: &'a [MarketScans],
-    region: u32,
-    realm: &'a str,
-    market: Faction,
-    at: Timestamp,
-) -> impl Iterator<Item = &'a Scan> {
-    markets
-        .iter()
-        .filter(move |entry| {
-            entry.region == region && entry.realm == realm && entry.market == market
-        })
-        .flat_map(|entry| entry.scans.iter())
-        .filter(move |scan| scan.at == at)
+/// How a request to the worker failed.
+#[derive(Debug)]
+enum Failure {
+    Status(u16),
+    Unreachable,
+}
+
+impl From<Failure> for SyncError {
+    fn from(failure: Failure) -> Self {
+        let (message, retry) = match failure {
+            Failure::Status(401) => ("Sign in again.".to_owned(), false),
+            Failure::Status(409) => ("Sign in before syncing.".to_owned(), false),
+            Failure::Status(422) => ("Update Arbitrage Companion to sync.".to_owned(), false),
+            Failure::Status(400) => ("The worker could not read the sync.".to_owned(), false),
+            Failure::Status(other) => (format!("The worker returned HTTP {other}."), other >= 500),
+            Failure::Unreachable => ("Could not reach the worker.".to_owned(), true),
+        };
+        Self { message, retry }
+    }
 }
 
 fn post_json(
     agent: &Agent,
     worker_url: &str,
     session: &sign_in::Session,
-    path: &str,
     body: String,
-) -> Result<String, SyncError> {
-    let mut response = match agent
-        .post(sign_in::endpoint(worker_url, path))
+) -> Result<String, Failure> {
+    let mut response = agent
+        .post(sign_in::endpoint(worker_url, &session.sync_path()))
         .header("authorization", &session.authorization())
         .header("content-type", "application/json")
         .send(body)
-    {
-        Ok(response) => response,
-        Err(error) => return Err(transport_error(&error)),
-    };
-
-    if !response.status().is_success() {
-        return Err(http_error(response.status().as_u16()));
-    }
-    // No content has nothing to read, even where a server labels it compressed, as the local dev
-    // server labels an upload's reply.
-    if response.status() == 204 {
-        return Ok(String::new());
-    }
-
-    // A body cut off mid-download is a lost connection like any other.
+        .map_err(|error| match error {
+            // ureq reports 4xx and 5xx as errors, so those must stay distinct from a lost
+            // connection.
+            ureq::Error::StatusCode(status) => Failure::Status(status),
+            _ => Failure::Unreachable,
+        })?;
     response
         .body_mut()
         .with_config()
-        .limit(SYNC_RESPONSE_LIMIT)
+        .limit(RESPONSE_LIMIT)
         .read_to_string()
-        .map_err(|_| SyncError {
-            message: "The worker returned a database the addon cannot store.".to_owned(),
-            retry: true,
-        })
-}
-
-fn http_error(status: u16) -> SyncError {
-    let message = match status {
-        401 => "Sign in again.".to_owned(),
-        409 => "Sign in before syncing.".to_owned(),
-        413 => "A scan was too large to upload.".to_owned(),
-        422 => "This database version is not supported.".to_owned(),
-        400 => "The database could not be read.".to_owned(),
-        other => format!("The worker returned HTTP {other}."),
-    };
-    SyncError {
-        message,
-        retry: status == 429 || status >= 500,
-    }
-}
-
-/// ureq reports 4xx and 5xx as errors, so those must stay distinct from a failed connection.
-fn transport_error(error: &ureq::Error) -> SyncError {
-    match error {
-        ureq::Error::StatusCode(status) => http_error(*status),
-        _ => SyncError {
-            message: "Could not reach the worker.".to_owned(),
-            retry: true,
-        },
-    }
+        // A body cut off mid-download is a lost connection like any other.
+        .map_err(|_| Failure::Unreachable)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SyncError, http_error, run_with_cache, transport_error};
-    use crate::{cache::Cache, saved_variables::temp, sign_in};
-    use arbitrage_shared::{
-        BuyoutList, BuyoutUpdate, CachedScan, Copper, Count, DbKey, ItemId, MarketSyncResponse,
-        RegionSales, Sale, Scan, ScanUploadRequest, SyncRequest, SyncResponse, Timestamp, scan_id,
-    };
     use std::{
         collections::BTreeMap,
         fs,
         io::{BufRead, BufReader, Read, Write},
-        net::{TcpListener, TcpStream},
+        net::TcpListener,
         sync::{Arc, Mutex},
         thread,
         time::Duration,
     };
+
+    use arbitrage_shared::{
+        DayFile, DbKey, Faction, Latest, MarketId, Region, Sales, Timestamp,
+        sync::{MarketResponse, RegionResponse, Request, Response, Versioned},
+    };
+    use chrono::Utc;
     use ureq::Agent;
+
+    use super::{Failure, SyncError, played_markets, run_with_cache};
+    use crate::{
+        cache::{Cache, tests::day},
+        saved_variables::{PlayedMarket, temp},
+        sign_in,
+    };
 
     #[test]
     fn only_failures_that_can_pass_on_their_own_are_retried() {
-        for (status, message, retry) in [
-            (400, "The database could not be read.", false),
-            (401, "Sign in again.", false),
-            (409, "Sign in before syncing.", false),
-            (413, "A scan was too large to upload.", false),
-            (422, "This database version is not supported.", false),
-            (429, "The worker returned HTTP 429.", true),
-            (500, "The worker returned HTTP 500.", true),
-            (503, "The worker returned HTTP 503.", true),
+        for (failure, message, retry) in [
+            (
+                Failure::Status(400),
+                "The worker could not read the sync.",
+                false,
+            ),
+            (Failure::Status(401), "Sign in again.", false),
+            (Failure::Status(409), "Sign in before syncing.", false),
+            (
+                Failure::Status(422),
+                "Update Arbitrage Companion to sync.",
+                false,
+            ),
+            (Failure::Status(503), "The worker returned HTTP 503.", true),
+            (Failure::Unreachable, "Could not reach the worker.", true),
         ] {
-            let expected = SyncError {
-                message: message.to_owned(),
-                retry,
-            };
-            assert_eq!(http_error(status), expected, "HTTP {status}");
-            // ureq reports these statuses as errors; they must not read as a lost connection.
             assert_eq!(
-                transport_error(&ureq::Error::StatusCode(status)),
-                expected,
-                "HTTP {status}"
+                SyncError::from(failure),
+                SyncError {
+                    message: message.to_owned(),
+                    retry,
+                }
             );
         }
+    }
+
+    #[test]
+    fn markets_played_in_the_last_week_are_synced_if_they_have_prices() {
+        let now = 1_800_000_000;
+        let played = |realm: &str, faction, ago: Option<u64>| PlayedMarket {
+            region: 1,
+            realm: realm.to_owned(),
+            faction,
+            last_played: ago.and_then(|ago| Timestamp::new(now - ago)),
+        };
+        let markets = [
+            played("PvP", Faction::Horde, Some(7 * 86_400)),
+            played("PvP", Faction::Alliance, Some(7 * 86_400 + 1)),
+            played("Normal", Faction::Horde, None),
+            played("Hardcore", Faction::Horde, Some(0)),
+            played("Normal", Faction::Neutral, Some(0)),
+        ];
 
         assert_eq!(
-            transport_error(&ureq::Error::ConnectionFailed),
-            SyncError {
-                message: "Could not reach the worker.".to_owned(),
-                retry: true,
-            }
+            played_markets(&markets, now)
+                .into_iter()
+                .map(|(id, _)| id.to_string())
+                .collect::<Vec<_>>(),
+            vec!["us/pvp/horde"]
         );
     }
 
-    fn read_http_post(stream: &TcpStream) -> (String, String) {
+    /// Answers like the Worker: the first round has room for today and one day, the next for
+    /// the rest, and after that nothing has changed.
+    fn worker_response(request: &Request, today: u64) -> Response {
+        let held = &request.markets[0];
+        let mut days: Vec<DayFile> = (today - 2..today)
+            .rev()
+            .filter(|day| !held.days.contains(day))
+            .map(day)
+            .collect();
+        let more = held.today_version.is_none() && days.len() > 1;
+        days.truncate(if more { 1 } else { days.len() });
+        Response {
+            markets: vec![MarketResponse {
+                market: held.market,
+                days,
+                today: held.today_version.is_none().then(|| Versioned {
+                    version: "today-1".to_owned(),
+                    file: day(today),
+                }),
+                latest: held.latest_version.is_none().then(|| Versioned {
+                    version: "latest-1".to_owned(),
+                    file: Latest {
+                        at: today * 86_400,
+                        prices: BTreeMap::from([(DbKey::new("2589"), 9)]),
+                    },
+                }),
+            }],
+            regions: request
+                .regions
+                .iter()
+                .filter(|held| held.sales_version.is_none())
+                .map(|held| RegionResponse {
+                    region: held.region,
+                    sales: Versioned {
+                        version: "sales-1".to_owned(),
+                        file: Sales {
+                            at: Timestamp::new(1).unwrap(),
+                            items: BTreeMap::from([(
+                                arbitrage_shared::ItemId::new(2589).unwrap(),
+                                [1_250, 412, 3_500],
+                            )]),
+                        },
+                    },
+                })
+                .collect(),
+            more,
+        }
+    }
+
+    fn read_body(stream: &std::net::TcpStream) -> String {
         let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut request_line = String::new();
-        reader.read_line(&mut request_line).unwrap();
-        let path = request_line.split_whitespace().nth(1).unwrap().to_owned();
-        let mut content_length = 0_usize;
+        let mut content_length = 0;
         loop {
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
@@ -427,214 +343,89 @@ mod tests {
                 content_length = value.trim().parse().unwrap();
             }
         }
-        let mut body = vec![0_u8; content_length];
+        let mut body = vec![0; content_length];
         reader.read_exact(&mut body).unwrap();
-        (path, String::from_utf8(body).unwrap())
-    }
-
-    fn handle_mock_sync(
-        body: &str,
-        uploaded_set: &BTreeMap<Timestamp, String>,
-        tsm_scans: &[CachedScan],
-    ) -> String {
-        let req = SyncRequest::from_json(body).unwrap();
-        let market = &req.markets[0];
-        let missing_uploads: Vec<Timestamp> = market
-            .own_scans
-            .iter()
-            .map(|s| s.at)
-            .filter(|at| !uploaded_set.contains_key(at))
-            .collect();
-
-        let response_market = if missing_uploads.is_empty() {
-            let mut active: Vec<String> = uploaded_set.values().cloned().collect();
-            active.extend(tsm_scans.iter().map(|scan| scan.id.clone()));
-
-            let missing: Vec<CachedScan> = tsm_scans
-                .iter()
-                .filter(|scan| !market.have_scans.contains(&scan.id))
-                .cloned()
-                .collect();
-            let batch: Vec<CachedScan> = missing.iter().take(1).cloned().collect();
-            let more_scans = missing.len() > batch.len();
-            let newest_tsm = tsm_scans.last().unwrap().scan.at;
-            let item_buyouts = if market.have_item_buyouts_at == Some(newest_tsm) {
-                BuyoutUpdate::Unchanged
-            } else {
-                BuyoutUpdate::Replace(BuyoutList {
-                    at: newest_tsm,
-                    prices: BTreeMap::from([(DbKey::new("2589"), Copper::new(1_350).unwrap())]),
-                })
-            };
-
-            MarketSyncResponse {
-                region: market.region,
-                realm: market.realm.clone(),
-                market: market.market,
-                upload: vec![],
-                active_scans: active,
-                scans: batch,
-                more_scans,
-                item_buyouts,
-                variant_buyouts: BuyoutUpdate::Unchanged,
-                excluded_random_suffix: vec![],
-            }
-        } else {
-            MarketSyncResponse {
-                region: market.region,
-                realm: market.realm.clone(),
-                market: market.market,
-                upload: missing_uploads,
-                active_scans: vec![],
-                scans: vec![],
-                more_scans: false,
-                item_buyouts: BuyoutUpdate::Unchanged,
-                variant_buyouts: BuyoutUpdate::Unchanged,
-                excluded_random_suffix: vec![],
-            }
-        };
-
-        // Sales go out until the companion holds them.
-        let regions = req
-            .regions
-            .iter()
-            .filter(|region| region.have_sales_at.is_none())
-            .map(|region| RegionSales {
-                region: region.region,
-                at: Timestamp::new(1_700_005_000).unwrap(),
-                items: BTreeMap::from([(
-                    ItemId::new(2_589).unwrap(),
-                    Sale(Copper::new(1_250).unwrap(), Count::new(412).unwrap()),
-                )]),
-            })
-            .collect();
-
-        serde_json::to_string(&SyncResponse {
-            markets: vec![response_market],
-            vendor_prices: req.vendor_prices,
-            regions,
-        })
-        .unwrap()
-    }
-
-    fn start_mock_worker(
-        listener: TcpListener,
-        recorded_paths: Arc<Mutex<Vec<String>>>,
-        recorded_uploads: Arc<Mutex<Vec<Timestamp>>>,
-    ) -> thread::JoinHandle<()> {
-        thread::spawn(move || {
-            let mut uploaded_set = BTreeMap::new();
-            let tsm = |at: u64, value: u64| CachedScan {
-                id: format!("tsm:{at}"),
-                scan: Scan {
-                    at: Timestamp::new(at).unwrap(),
-                    market_values: BTreeMap::from([(
-                        DbKey::new("2589"),
-                        Copper::new(value).unwrap(),
-                    )]),
-                    ..Scan::default()
-                },
-            };
-            let tsm_scans = [tsm(1_700_003_600, 1_300), tsm(1_700_007_200, 1_400)];
-
-            for _ in 0..6 {
-                let (mut stream, _) = listener.accept().unwrap();
-                let (path, body) = read_http_post(&stream);
-                recorded_paths.lock().unwrap().push(path.clone());
-
-                let (status, reply_body) = if path.ends_with("/sync/scan") {
-                    let req: ScanUploadRequest = serde_json::from_str(&body).unwrap();
-                    recorded_uploads.lock().unwrap().push(req.scan.at);
-                    uploaded_set.insert(req.scan.at, format!("own:{}", scan_id(&req.scan)));
-                    ("204 No Content", String::new())
-                } else {
-                    ("200 OK", handle_mock_sync(&body, &uploaded_set, &tsm_scans))
-                };
-
-                // A reply without content can still claim an encoding, as the local dev server's
-                // uploads do.
-                let encoding = if reply_body.is_empty() {
-                    "Content-Encoding: gzip\r\n"
-                } else {
-                    ""
-                };
-                let response = format!(
-                    "HTTP/1.1 {status}\r\n{encoding}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    reply_body.len(),
-                    reply_body
-                );
-                stream.write_all(response.as_bytes()).unwrap();
-            }
-        })
+        String::from_utf8(body).unwrap()
     }
 
     #[test]
-    fn incremental_sync_uploads_one_scan_at_a_time_paginates_downloads_and_then_noops() {
+    fn a_first_sync_pages_until_done_then_publishes_and_a_second_asks_with_what_it_holds() {
         let root = temp::Dir::new("sync-e2e");
+        let now = u64::try_from(Utc::now().timestamp()).unwrap();
+        let today = now / 86_400;
         let saved_variables = root
             .path()
             .join("WTF/Account/ACCT/SavedVariables/Arbitrage.lua");
         fs::create_dir_all(saved_variables.parent().unwrap()).unwrap();
         fs::write(
             &saved_variables,
-            include_bytes!("../tests/fixtures/Arbitrage.lua"),
+            format!(
+                "ARBITRAGE_DATABASE = {{\n[\"__version\"] = 3,\n[\"meta\"] = {{\n}},\n[\"realms\"] = {{\n[\"PvP\"] = {{\n[\"region\"] = 1,\n[\"markets\"] = {{\n[\"Horde\"] = {{\n[\"meta\"] = {{\n[\"lastPlayed\"] = {now},\n}},\n}},\n}},\n}},\n}},\n}}\nARBITRAGE_GREY_ITEMS = {{\n[3300] = true,\n}}\n"
+            ),
         )
         .unwrap();
-
         let addon = root.path().join("Interface/AddOns/Arbitrage");
         fs::create_dir_all(&addon).unwrap();
         fs::write(addon.join("Arbitrage.toc"), b"## Interface: 16001\n").unwrap();
+
+        let requests: Arc<Mutex<Vec<Request>>> = Arc::default();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let worker_url = format!("http://{}", listener.local_addr().unwrap());
+        let recorded = Arc::clone(&requests);
+        let server = thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let request = Request::from_json(&read_body(&stream)).unwrap();
+                let body = serde_json::to_string(&worker_response(&request, today)).unwrap();
+                recorded.lock().unwrap().push(request);
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
 
         let cache = Cache::in_directory(root.path().join("cache"));
         let session =
             sign_in::decode_session(r#"{"attempt_id":"attempt-1","tray_secret":"secret-1"}"#)
                 .unwrap();
-
-        let recorded_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let recorded_uploads: Arc<Mutex<Vec<Timestamp>>> = Arc::new(Mutex::new(Vec::new()));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let worker_url = format!("http://{}", listener.local_addr().unwrap());
-        let server = start_mock_worker(
-            listener,
-            Arc::clone(&recorded_paths),
-            Arc::clone(&recorded_uploads),
-        );
-
         let agent = Agent::new_with_config(
             Agent::config_builder()
                 .timeout_global(Some(Duration::from_secs(5)))
                 .build(),
         );
         run_with_cache(&agent, &worker_url, &session, &cache, &saved_variables, &[])
-            .expect("first sync should succeed");
+            .expect("the first sync should finish in two rounds");
         run_with_cache(&agent, &worker_url, &session, &cache, &saved_variables, &[])
-            .expect("second sync should succeed in one request");
+            .expect("the second sync should finish in one round");
         server.join().unwrap();
 
+        let requests = requests.lock().unwrap();
+        let horde = MarketId::from_path("us/pvp/horde").unwrap();
+        let held: Vec<_> = requests
+            .iter()
+            .map(|request| (request.markets[0].market, request.markets[0].days.len()))
+            .collect();
+        assert_eq!(held, vec![(horde, 0), (horde, 1), (horde, 2)]);
         assert_eq!(
-            recorded_paths.lock().unwrap().as_slice(),
-            &[
-                "/v1/auth/battlenet/attempts/attempt-1/sync",
-                "/v1/auth/battlenet/attempts/attempt-1/sync/scan",
-                "/v1/auth/battlenet/attempts/attempt-1/sync/scan",
-                "/v1/auth/battlenet/attempts/attempt-1/sync",
-                "/v1/auth/battlenet/attempts/attempt-1/sync",
-                "/v1/auth/battlenet/attempts/attempt-1/sync",
-            ]
+            requests[2].markets[0].today_version.as_deref(),
+            Some("today-1")
         );
-        assert_eq!(recorded_uploads.lock().unwrap().len(), 2);
+        assert_eq!(
+            requests[2].regions[0].sales_version.as_deref(),
+            Some("sales-1")
+        );
+        assert_eq!(requests[2].regions[0].region, Region::Us);
 
-        let import_lua =
-            fs::read_to_string(addon.parent().unwrap().join("Arbitrage_Data/Database.lua"))
-                .unwrap();
-        // The uploaded scan survives because the companion and worker name it the same way.
-        assert!(import_lua.contains("1700000100"));
-        assert!(import_lua.contains("1700003600"));
-        assert!(import_lua.contains("1700007200"));
-        assert!(import_lua.contains("1350"));
-        // The region's sales arrived in the first sync and stay cached for the second.
-        assert!(import_lua.contains("t[2589] = {1250,0.412}"));
-        // The fixture's grey item never reaches the import.
-        assert!(!import_lua.contains("3300"));
+        let import = fs::read_to_string(
+            root.path()
+                .join("Interface/AddOns/Arbitrage_Data/Database.lua"),
+        )
+        .unwrap();
+        assert!(import.contains("[\"__version\"] = 6,"));
+        assert!(import.contains(&format!("t[\"2589\"] = {{{},", today * 86_400)));
+        assert!(import.contains("t[2589] = {1250,0.412,3.5}"));
     }
 }

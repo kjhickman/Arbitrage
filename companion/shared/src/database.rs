@@ -1,8 +1,6 @@
-use std::{collections::BTreeMap, fmt};
+use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-
-use crate::payload::Scan;
 
 /// Lua numbers and JSON numbers both land in a double, so larger integers are not exact.
 const MAX_EXACT: u64 = 1 << 53;
@@ -62,12 +60,6 @@ impl DbKey {
         &self.0
     }
 
-    /// Whether the key names a random-enchant variant, `equip:<itemId>:<variantId>`.
-    #[must_use]
-    pub fn is_variant(&self) -> bool {
-        self.0.starts_with("equip:")
-    }
-
     /// The item ID a key prices: the key itself, or a variant's item.
     #[must_use]
     pub fn item_id(&self) -> Option<ItemId> {
@@ -114,27 +106,6 @@ impl Faction {
             _ => None,
         }
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Database {
-    pub last_replicate_scan: Option<Timestamp>,
-    pub realms: BTreeMap<String, Realm>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Realm {
-    /// The number `GetCurrentRegion()` returns, since realm names repeat across regions.
-    pub region: u32,
-    pub markets: BTreeMap<Faction, Market>,
-    pub vendor_prices: BTreeMap<String, BTreeMap<ItemId, Copper>>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Market {
-    pub last_played: Option<Timestamp>,
-    /// Oldest first.
-    pub scans: Vec<Scan>,
 }
 
 fn exact_u64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
@@ -198,8 +169,6 @@ mod tests {
         ] {
             assert_eq!(DbKey::new(unnamed).item_id(), None, "{unnamed}");
         }
-        assert!(DbKey::new("equip:9868:-18").is_variant());
-        assert!(!DbKey::new("9868").is_variant());
     }
 
     #[test]
