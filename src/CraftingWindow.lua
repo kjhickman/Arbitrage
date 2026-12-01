@@ -47,24 +47,45 @@ local function GetEstimate(recipeInfo)
   return estimates[recipeID] or nil
 end
 
+-- Why either profit is uncertain, each reason once.
+---@param opportunity ArbitrageCraftOpportunity
+---@return string[]
+local function UncertainReasons(opportunity)
+  local reasons, seen = {}, {}
+  local function Add(list)
+    for _, reason in ipairs(list) do
+      if not seen[reason] then
+        seen[reason] = true
+        reasons[#reasons + 1] = reason
+      end
+    end
+  end
+  if opportunity.isUncertain then
+    Add(opportunity.reasons)
+  end
+  if opportunity.buyoutIsUncertain then
+    Add(opportunity.buyoutReasons)
+  end
+  return reasons
+end
+
 -- The costs and profits behind a recipe's profit label, or why it has none, here and on What's
 -- Training's tab in the professions window.
 ---@param opportunity ArbitrageCraftOpportunity? nil when the recipe can't be priced
 function ns.CraftingWindow.AddProfitLines(opportunity)
   if opportunity then
-    local method = opportunity.saleMethod == "vendor" and "Vendor" or "AH"
+    local saleMethods = ns.Terminology.saleMethods
     GameTooltip:AddDoubleLine(
       ns.Terminology.typicalCraftCost.label,
       C_CurrencyInfo.GetCoinTextureString(opportunity.craftCost, 10)
     )
     GameTooltip:AddDoubleLine(
-      ("%s (%s)"):format(ns.Terminology.typicalProfit.label, method),
+      ("%s (%s)"):format(ns.Terminology.typicalProfit.label, saleMethods[opportunity.saleMethod]),
       FormatProfit(opportunity.profit)
     )
     if opportunity.buyoutProfit then
-      local buyoutMethod = opportunity.buyoutSaleMethod == "vendor" and "Vendor" or "AH"
       GameTooltip:AddDoubleLine(
-        ("%s (%s)"):format(ns.Terminology.currentProfit.label, buyoutMethod),
+        ("%s (%s)"):format(ns.Terminology.currentProfit.label, saleMethods[opportunity.buyoutSaleMethod]),
         FormatProfit(opportunity.buyoutProfit)
       )
     end
@@ -74,11 +95,12 @@ function ns.CraftingWindow.AddProfitLines(opportunity)
         FormatProfit(opportunity.perCraft.profit)
       )
     end
-    if opportunity.isUncertain then
-      GameTooltip:AddLine(table.concat(opportunity.reasons, ", "), 1, 0.82, 0, true)
+    local reasons = UncertainReasons(opportunity)
+    if #reasons > 0 then
+      GameTooltip:AddLine(table.concat(reasons, ", "), 1, 0.82, 0, true)
     end
     GameTooltip:AddLine(
-      "Per item. AH profits include the 5% cut; excludes deposits, inventory, sale rate, and cooldowns.",
+      "Per item. AH and DE profits include the 5% cut; excludes deposits, inventory, sale rate, and cooldowns.",
       nil,
       nil,
       nil,

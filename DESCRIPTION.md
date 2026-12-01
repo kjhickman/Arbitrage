@@ -7,6 +7,7 @@ Arbitrage scans the Auction House and ranks every recipe your characters know by
 - One list covers all your characters on the realm. It shows who can make each craft and whether to sell it to the Auction House or a vendor.
 - Craft costs follow the whole recipe tree. For each material, Arbitrage buys it, uses a vendor, or crafts it, whichever is cheapest.
 - Each craft shows two profits: Typical Profit, at the usual price over the last 14 days, and Current Profit, at the cheapest listings in your latest scan. Estimates based on thin data are marked in yellow.
+- With Disenchant Buddy 2.10.0 or later and a character with Enchanting, a craft can also sell by disenchanting it. When its materials are worth more than the item itself, its profits count them, and item tooltips show what disenchanting any item is worth.
 - Profits appear beside each recipe in your profession window, prices appear on item tooltips, and a searchable database holds every item you've priced.
 - Click any craft or database item to chart its price over the last 14 days next to its full pricing details.
 - The shopping list takes crafts from Opportunities, or any item from the Database or the Auction House, and shows every material they need, what you already have, and what's left to buy.
@@ -37,6 +38,8 @@ To hide the icons but keep the hover details, uncheck **Show Skill-Up Icons** un
 To see what's worth learning, choose **Recipes → Unlearned (Experimental)** or **All** in the Opportunities filter. Unlearned crafts are recipes that your characters' profession windows list but none of them knows, and a lock marks each one. Hover one to see who could learn it. Profession windows also list recipes nobody can learn, so Arbitrage shows an unlearned craft only when its item has an Auction House price. Add one to the Shopping List to see what making it takes before you learn it.
 
 If you use What's Training, its tab in the professions window shows each recipe's profit beside its name, following the crafting window's settings, with its costs on hover.
+
+If you use Disenchant Buddy, log in once on each character with Enchanting so Arbitrage knows who can disenchant. Opportunities tags crafts worth more disenchanted DE, and **Sell to → Disenchant** in the filter menu shows only them. To hide either tooltip line, uncheck **Show Current Disenchant** or **Show Typical Disenchant** under **Item Tooltips** in `/arb settings`.
 
 Arbitrage works with your faction's Auction House only. Neutral Auction Houses, such as Booty Bay's, keep their own prices and take a larger cut, so Arbitrage doesn't scan or price them.
 

@@ -658,6 +658,24 @@ describe("RecipeCapture", function()
     assert.are.equal(0, #ns.RecipeBook.GetRecipes(100))
   end)
 
+  it("records whether the character has Enchanting as it enters the world and its skills change", function()
+    setfenv(1, environment)
+    -- A localized name, so it's known by its skill line.
+    professionInfos[2] = { name = "Verzauberkunst", skillLine = 333 }
+    onEvent(nil, "PLAYER_ENTERING_WORLD")
+    assert.is_true(ns.RecipeBook.HasEnchanter())
+    assert.are.equal(1, auctionHouseRefreshes)
+    assert.are.equal(1, databaseInvalidations)
+
+    onEvent(nil, "PLAYER_ENTERING_WORLD")
+    assert.are.equal(1, auctionHouseRefreshes, "refreshes only when it changes")
+
+    professionSlots = { [1] = 1 }
+    onEvent(nil, "SKILL_LINES_CHANGED")
+    assert.is_false(ns.RecipeBook.HasEnchanter())
+    assert.are.equal(2, auctionHouseRefreshes)
+  end)
+
   it("prunes unlearned professions after entering the world and refreshes UI views", function()
     setfenv(1, environment)
     onEvent()

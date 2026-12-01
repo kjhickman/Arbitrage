@@ -42,6 +42,7 @@ ns.RecipeBook = {}
 
 ---@class ArbitrageRecipeCharacter
 ---@field professions table<string, ArbitrageRecipeProfession>
+---@field canDisenchant true? the character had Enchanting when it last logged in
 
 ---@class ArbitrageRecipeRealm
 ---@field characters table<string, ArbitrageRecipeCharacter>
@@ -254,7 +255,7 @@ function ns.RecipeBook.PruneProfessions(activeProfessions)
     end
   end
 
-  if next(character.professions) == nil then
+  if next(character.professions) == nil and not character.canDisenchant then
     realm.characters[characterKey] = nil
   end
 
@@ -262,6 +263,32 @@ function ns.RecipeBook.PruneProfessions(activeProfessions)
     RebuildIndex()
   end
   return removed
+end
+
+-- Records whether the logged-in character has Enchanting, from its skills rather than a profession
+-- window, so a character that only disenchants counts too. Returns whether that changed. Pruning
+-- afterwards drops a character left with nothing to keep.
+---@param canDisenchant boolean
+---@return boolean
+function ns.RecipeBook.SetCanDisenchant(canDisenchant)
+  local character = GetCharacter()
+  if character == nil or (character.canDisenchant == true) == canDisenchant then
+    return false
+  end
+  character.canDisenchant = canDisenchant or nil
+  return true
+end
+
+-- Whether any character on the realm can disenchant an item mailed to it.
+---@return boolean
+function ns.RecipeBook.HasEnchanter()
+  local realm = GetRecipeRealm()
+  for _, character in pairs(realm and realm.characters or {}) do
+    if character.canDisenchant then
+      return true
+    end
+  end
+  return false
 end
 
 ---@param targetName string
@@ -408,24 +435,16 @@ function ns.RecipeBook.GetLearnableOutputs()
   return outputs
 end
 
+-- Counts the characters with recipes, leaving out one kept only because it can disenchant.
 ---@return {characterCount: number, recipeCount: number}
 function ns.RecipeBook.GetStatus()
-  local characterCount = 0
   local recipeCount = 0
-  local realm = GetRecipeRealm()
-
-  if realm then
-    for _ in pairs(realm.characters) do
-      characterCount = characterCount + 1
-    end
-  end
-
   for _, recipes in pairs(recipesByOutput) do
     recipeCount = recipeCount + #recipes
   end
 
   return {
-    characterCount = characterCount,
+    characterCount = #ns.RecipeBook.GetCharacterNames(),
     recipeCount = recipeCount,
   }
 end

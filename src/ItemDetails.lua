@@ -349,10 +349,24 @@ function ns.ItemDetails.Create(parent, owner, options)
     local lastSeen = ns.Database.GetLastSeen(dbKey)
     chart.SetData(ns.Database.GetDailyValues(dbKey))
 
-    -- In the item tooltip's order: Vendor, Current, Typical, then the rest.
+    -- In the item tooltip's order: Vendor, the disenchants, Current, Typical, then the rest.
     AddHeader("Prices")
     if type(sellPrice) == "number" and sellPrice > 0 then
       AddRow(ns.Terminology.vendor.label, FormatMoney(sellPrice))
+    end
+    local currentDisenchant = ns.Disenchant.GetValue(item.itemID, true)
+    local typicalDisenchant = ns.Disenchant.GetValue(item.itemID)
+    if currentDisenchant or typicalDisenchant then
+      AddRow(
+        ns.Terminology.currentDisenchant.label,
+        currentDisenchant and FormatMoney(currentDisenchant.value),
+        currentDisenchant and currentDisenchant.isUncertain
+      )
+      AddRow(
+        ns.Terminology.typicalDisenchant.label,
+        typicalDisenchant and FormatMoney(typicalDisenchant.value),
+        typicalDisenchant and typicalDisenchant.isUncertain
+      )
     end
     local buyout = ns.Database.GetLatestBuyout(dbKey)
     AddRow(ns.Terminology.current.label, buyout and FormatMoney(buyout))
@@ -371,6 +385,21 @@ function ns.ItemDetails.Create(parent, owner, options)
       AddHeader("Region Sales", "From TradeSkillMaster")
       AddRow("Sale Rate", saleRate and FormatPercent(saleRate))
       AddRow("Average Sale Price", averagePrice and averagePrice > 0 and FormatMoney(averagePrice) or nil)
+    end
+    -- What each material it can disenchant into adds, at Current prices when it has them, as
+    -- materials are listed.
+    local disenchant = currentDisenchant or typicalDisenchant
+    if disenchant then
+      local price = currentDisenchant and ns.Terminology.current or ns.Terminology.typical
+      AddHeader("Disenchant", ("Per item, at %s prices"):format(price.label))
+      for _, outcome in ipairs(disenchant.outcomes) do
+        AddRow(
+          ns.Disenchant.DescribeOutcome(outcome),
+          outcome.value and FormatMoney(outcome.value),
+          false,
+          C_Item.GetItemIconByID(outcome.itemID)
+        )
+      end
     end
     local craft = options.craftOf(item)
     if craft then

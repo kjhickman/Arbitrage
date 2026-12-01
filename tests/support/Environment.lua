@@ -35,6 +35,19 @@ return function()
     end
   end
 
+  -- Installs Disenchant Buddy's API, answering what each item disenchants into from resultsByItem.
+  function environment.FakeDisenchantBuddy(resultsByItem)
+    environment.DisenchantBuddy = {
+      API = {
+        v1 = {
+          GetDisenchantResults = function(_, itemID)
+            return resultsByItem[itemID]
+          end,
+        },
+      },
+    }
+  end
+
   function environment.loadfile(path)
     local chunk, message = originalLoadfile(path)
     if chunk then

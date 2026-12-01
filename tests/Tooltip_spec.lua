@@ -229,6 +229,7 @@ describe("Tooltip", function()
     assert(loadfile("src/Terminology.lua"), "loads Terminology.lua")("Arbitrage", ns)
     assert(loadfile("src/Time.lua"), "loads Time.lua")("Arbitrage", ns)
     assert(loadfile("src/ItemTable.lua"), "loads ItemTable.lua")("Arbitrage", ns)
+    assert(loadfile("src/Disenchant.lua"), "loads Disenchant.lua")("Arbitrage", ns)
     assert(loadfile("src/Opportunities.lua"), "loads Opportunities.lua")("Arbitrage", ns)
     assert(loadfile("src/Tooltip.lua"), "loads Tooltip.lua")("Arbitrage", ns)
     ns.Tooltip.Register()
@@ -829,6 +830,20 @@ describe("Tooltip", function()
       assert.are.same({ { "Typical Profit", "+yellow:money:90" } }, ShowItem("item:100"))
     end)
 
+    it("sells by disenchanting when that pays more, and turns yellow when the disenchant is uncertain", function()
+      setfenv(1, environment)
+      FakeDisenchantBuddy({ [100] = { { itemId = 900, probability = 100, minQuantity = 1, maxQuantity = 1 } } })
+      ns.RecipeBook.HasEnchanter = function()
+        return true
+      end
+      -- The Typical price of 200 nets 190, and the material's 300 nets 285.
+      marketResultsByLink["900"] = { value = 300, isUncertain = false, reasons = {} }
+      assert.are.same({ "Typical Profit", "+money:185" }, ShowItem("item:100")[3])
+
+      marketResultsByLink["900"] = { value = 300, isUncertain = true, reasons = { "prices swing a lot" } }
+      assert.are.same({ "Typical Profit", "+yellow:money:185" }, ShowItem("item:100")[3])
+    end)
+
     it("skips pricing what neither a cost line nor Typical Profit shows", function()
       setfenv(1, environment)
       settings.showCraftingCost = false
@@ -846,6 +861,98 @@ describe("Tooltip", function()
         error("must not calculate hidden best-case prices")
       end
       assert.are.equal(0, #ShowItem("item:100"))
+    end)
+  end)
+
+  describe("disenchanting", function()
+    local STRANGE_DUST, LESSER_MAGIC_ESSENCE = 10940, 10938
+
+    before_each(function()
+      setfenv(1, environment)
+      FakeDisenchantBuddy({
+        [100] = {
+          { itemId = STRANGE_DUST, probability = 75, minQuantity = 2, maxQuantity = 3 },
+          { itemId = LESSER_MAGIC_ESSENCE, probability = 25, minQuantity = 1, maxQuantity = 1 },
+        },
+      })
+      ns.RecipeBook.HasEnchanter = function()
+        return true
+      end
+      C_Item.IsItemDataCachedByID = function()
+        return true
+      end
+      -- 75% of 2.5 dust and 25% of an essence, netting 950 and 1,900 at Typical prices and 760 and
+      -- 1,520 at Current ones.
+      marketResultsByLink["10940"] = { value = 1000, isUncertain = false, reasons = {} }
+      marketResultsByLink["10938"] = { value = 2000, isUncertain = false, reasons = {} }
+      buyouts[STRANGE_DUST] = 800
+      buyouts[LESSER_MAGIC_ESSENCE] = 1600
+      settings.showCurrentDisenchant = true
+      settings.showTypicalDisenchant = true
+      settings.tooltipDetails = "compact"
+    end)
+
+    it("shows what disenchanting pays at Current and Typical prices after Vendor, as a stack with Shift", function()
+      setfenv(1, environment)
+      buyouts["item:100"] = 450
+      vendorPrices[100] = 25
+      assert.are.same({
+        { "Vendor", "money:25" },
+        { "Current Disenchant", "money:1805" },
+        { "Typical Disenchant", "money:2256" },
+        { "Current", "money:450" },
+        { "Typical", "money:12345" },
+      }, ShowItem("item:100"))
+
+      shiftDown = true
+      local lines = ShowItem("item:100", "Item-2")
+      assert.are.same({ "Current Disenchant x2", "money:3610" }, lines[2])
+      assert.are.same({ "Typical Disenchant x2", "money:4512" }, lines[3])
+    end)
+
+    it("shows each on items that can't be auctioned, by its own setting", function()
+      setfenv(1, environment)
+      settings.showMarketValue = false
+      C_Item.GetItemInfo = function(item)
+        return "Item", item, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 1
+      end
+      assert.are.same(
+        { { "Current Disenchant", "money:1805" }, { "Typical Disenchant", "money:2256" } },
+        ShowItem("item:100")
+      )
+      assert.are.same({}, ShowItem("item:300"), "leaves them off items that don't disenchant")
+
+      settings.showCurrentDisenchant = false
+      assert.are.same({ { "Typical Disenchant", "money:2256" } }, ShowItem("item:100"))
+      settings.showCurrentDisenchant, settings.showTypicalDisenchant = true, false
+      assert.are.same({ { "Current Disenchant", "money:1805" } }, ShowItem("item:100"))
+    end)
+
+    it("lists what each material adds with pricing details, and why either value is uncertain", function()
+      setfenv(1, environment)
+      settings.showMarketValue = false
+      settings.tooltipDetails = "shift"
+      shiftDown = true
+      marketResult = nil
+      marketResultsByLink["10938"] = nil
+      buyouts[LESSER_MAGIC_ESSENCE] = nil
+      lastSeen["item:100"] = NOW - 60
+      settings.showBuyout = true
+      assert.are.same({
+        { "Current Disenchant", "yellow:money:1425" },
+        { "Typical Disenchant", "yellow:money:1781" },
+        { "Disenchanting one item (Current):" },
+        { "  75% 2-3x Item #10940", "money:1425" },
+        { "  25% 1x Item #10938", "Unknown  " },
+        { "Current Disenchant data", "yellow:no price for a disenchant material" },
+        { "Typical Disenchant data", "yellow:no price for a disenchant material" },
+        { "Last scan", "1 minute ago" },
+      }, ShowItem("item:100"))
+
+      settings.showCurrentDisenchant = false
+      local lines = ShowItem("item:100")
+      assert.are.same({ "Disenchanting one item (Typical):" }, lines[2], "lists Typical prices without Current")
+      assert.are.same({ "  75% 2-3x Item #10940", "money:1781" }, lines[3])
     end)
   end)
 end)

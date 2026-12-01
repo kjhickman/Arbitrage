@@ -1385,6 +1385,9 @@ return function()
   local unlearnedRecipes = {}
   -- Vendor prices of materials, beside the Buyouts in latestBuyouts.
   local vendorPrices = {}
+  -- What each item disenchants into, by item ID, at "typical" and "current" prices. Giving any item
+  -- a value makes disenchanting available.
+  local disenchantValues = {}
 
   local ns = {
     Crafting = {
@@ -1553,6 +1556,14 @@ return function()
   end
   assert(loadfile("src/Time.lua"), "loads Time.lua")("Arbitrage", ns)
   assert(loadfile("src/ItemTable.lua"), "loads ItemTable.lua")("Arbitrage", ns)
+  assert(loadfile("src/Disenchant.lua"), "loads Disenchant.lua")("Arbitrage", ns)
+  ns.Disenchant.IsAvailable = function()
+    return next(disenchantValues) ~= nil
+  end
+  ns.Disenchant.GetValue = function(itemID, atCurrent)
+    local values = disenchantValues[itemID]
+    return values and values[atCurrent and "current" or "typical"]
+  end
   assert(loadfile("src/PriceChart.lua"), "loads PriceChart.lua")("Arbitrage", ns)
   assert(loadfile("src/ItemDetails.lua"), "loads ItemDetails.lua")("Arbitrage", ns)
   assert(loadfile("src/OpportunityTable.lua"), "loads OpportunityTable.lua")("Arbitrage", ns)
@@ -1759,6 +1770,7 @@ return function()
     choiceRequests = choiceRequests,
     unlearnedRecipes = unlearnedRecipes,
     vendorPrices = vendorPrices,
+    disenchantValues = disenchantValues,
     ownedItems = ownedItems,
     contextMenus = contextMenus,
     shownDialogs = shownDialogs,

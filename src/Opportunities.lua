@@ -7,6 +7,8 @@ ns.Opportunities = {}
 ---@field craftCost number
 ---@field profit number
 
+---@alias ArbitrageSaleMethod "auction"|"vendor"|"disenchant"
+
 -- Every craft is priced twice: at Market Value, and at Buyout prices, the cheapest listings in the
 -- latest scan. Costs and profits are copper per crafted item; perCraft holds the Market Value totals
 -- for one craft of outputQuantity items. A profit is nil when one of its prices is missing, but
@@ -19,20 +21,26 @@ ns.Opportunities = {}
 ---@field craftCost number?
 ---@field craftCostIsUncertain boolean
 ---@field materials table<number, ArbitrageCraftingLeaf>? what to buy for one item at Craft Cost
----@field saleMethod ("auction"|"vendor")? the better sale at Market Value
+---@field saleMethod ArbitrageSaleMethod? the best sale at Market Value
 ---@field profit number?
 ---@field perCraft ArbitrageCraftTotals?
 ---@field reasons string[] why Profit is uncertain
 ---@field isUncertain boolean
 ---@field buyoutCraftCost number?
 ---@field buyoutMaterials table<number, ArbitrageCraftingLeaf>? what to buy for one item at Buyout Craft Cost
----@field buyoutSaleMethod ("auction"|"vendor")? the better sale at the item's Buyout
+---@field buyoutSaleMethod ArbitrageSaleMethod? the best sale at Buyout prices
 ---@field buyoutProfit number?
+---@field buyoutReasons string[] why Buyout Profit is uncertain, which only a disenchant can make it
+---@field buyoutIsUncertain boolean
 ---@field profitMissesFilters boolean? listed only for its Buyout Profit
 ---@field buyoutProfitMissesFilters boolean? listed only for its Profit
 ---@field saleRate number? the share of the item's auctions that sell across the region, from TradeSkillMaster
 ---@field marketValue number? the item's Market Value, before the AH cut
 ---@field marketValueIsUncertain boolean
+---@field disenchant number? what disenchanting one item is expected to bring at Market Value
+---@field disenchantIsUncertain boolean
+---@field buyoutDisenchant number? what disenchanting one item is expected to bring at Buyout prices
+---@field buyoutDisenchantIsUncertain boolean
 ---@field buyout number? the item's Buyout, before the AH cut
 ---@field roi number? Profit as a share of Craft Cost
 ---@field buyoutRoi number? Buyout Profit as a share of Buyout Craft Cost
@@ -101,14 +109,21 @@ local function GetRecipeSources(sources, recipeKey)
   return selected
 end
 
+-- A vendor's fixed price wins a tie with the Auction House. Disenchanting wins only when it pays
+-- more than both, since it takes another step and what it yields varies.
 ---@param auctionSale number? exact net proceeds
 ---@param vendorSale number?
----@return number?, "auction"|"vendor"
-function ns.Opportunities.BestSale(auctionSale, vendorSale)
+---@param disenchantSale number? exact expected net proceeds
+---@return number?, ArbitrageSaleMethod
+function ns.Opportunities.BestSale(auctionSale, vendorSale, disenchantSale)
+  local sale, method = auctionSale, "auction"
   if vendorSale and (auctionSale == nil or vendorSale >= math.floor(auctionSale)) then
-    return vendorSale, "vendor"
+    sale, method = vendorSale, "vendor"
   end
-  return auctionSale, "auction"
+  if disenchantSale and (sale == nil or math.floor(disenchantSale) > math.floor(sale)) then
+    return disenchantSale, "disenchant"
+  end
+  return sale, method
 end
 
 ---@param plan ArbitrageCraftingCostResult?
@@ -151,8 +166,11 @@ local function BuildOpportunity(output, recipes, recipeKeys, unlearned)
   local vendorSale = sellPrice and sellPrice > 0 and sellPrice or nil
   local netRate = 1 - ns.Opportunities.AUCTION_HOUSE_CUT_RATE
   local auctionSale = marketValue and marketValue.value * netRate
-  local sale, saleMethod = ns.Opportunities.BestSale(auctionSale, vendorSale)
-  local buyoutSale, buyoutSaleMethod = ns.Opportunities.BestSale(buyout and buyout * netRate, vendorSale)
+  local disenchant = ns.Disenchant.GetValue(itemID)
+  local buyoutDisenchant = ns.Disenchant.GetValue(itemID, true)
+  local sale, saleMethod = ns.Opportunities.BestSale(auctionSale, vendorSale, disenchant and disenchant.value)
+  local buyoutSale, buyoutSaleMethod =
+    ns.Opportunities.BestSale(buyout and buyout * netRate, vendorSale, buyoutDisenchant and buyoutDisenchant.value)
 
   -- Profit needs a sale as well as a cost. When it has both, Buyout Craft Cost uses the same recipe,
   -- so the crafters listed make the item at either price; otherwise it picks its own cheapest.
@@ -188,9 +206,15 @@ local function BuildOpportunity(output, recipes, recipeKeys, unlearned)
     isUncertain = false,
     buyoutCraftCost = buyoutPlan and Round(buyoutPlan.cost),
     buyoutMaterials = buyoutPlan and buyoutPlan.leaves,
+    buyoutReasons = {},
+    buyoutIsUncertain = false,
     saleRate = saleRate,
     marketValue = marketValue and marketValue.value,
     marketValueIsUncertain = marketValue ~= nil and marketValue.isUncertain == true,
+    disenchant = disenchant and disenchant.value,
+    disenchantIsUncertain = disenchant ~= nil and disenchant.isUncertain,
+    buyoutDisenchant = buyoutDisenchant and buyoutDisenchant.value,
+    buyoutDisenchantIsUncertain = buyoutDisenchant ~= nil and buyoutDisenchant.isUncertain,
     buyout = buyout,
     isUnlearned = unlearned,
   }
@@ -198,6 +222,8 @@ local function BuildOpportunity(output, recipes, recipeKeys, unlearned)
   if plan and sale then
     if saleMethod == "auction" and marketValue then
       AddReasons(opportunity.reasons, marketValue.reasons)
+    elseif saleMethod == "disenchant" and disenchant then
+      AddReasons(opportunity.reasons, disenchant.reasons)
     end
     AddReasons(opportunity.reasons, plan.reasons)
     opportunity.isUncertain = #opportunity.reasons > 0
@@ -211,6 +237,11 @@ local function BuildOpportunity(output, recipes, recipeKeys, unlearned)
   end
 
   if buyoutPlan and buyoutSale then
+    -- Buyout prices are plain listings, so only a disenchant missing one makes Buyout Profit uncertain.
+    if buyoutSaleMethod == "disenchant" and buyoutDisenchant then
+      AddReasons(opportunity.buyoutReasons, buyoutDisenchant.reasons)
+      opportunity.buyoutIsUncertain = buyoutDisenchant.isUncertain
+    end
     opportunity.buyoutSaleMethod = buyoutSaleMethod
     opportunity.buyoutProfit = GetTotals(buyoutSale, buyoutPlan.cost, 1).profit
     if opportunity.buyoutCraftCost > 0 then
@@ -297,7 +328,7 @@ function ns.Opportunities.Get()
 
   ---@param profit number?
   ---@param isUncertain boolean
-  ---@param method ("auction"|"vendor")?
+  ---@param method ArbitrageSaleMethod?
   ---@param minimum number zero for none
   ---@return boolean
   local function Qualifies(profit, isUncertain, method, minimum)
@@ -330,9 +361,12 @@ function ns.Opportunities.Get()
     if opportunity then
       local profitQualifies =
         Qualifies(opportunity.profit, opportunity.isUncertain, opportunity.saleMethod, minimumTypicalProfit)
-      -- Buyout prices are plain listings, so Buyout Profit is never uncertain.
-      local buyoutQualifies =
-        Qualifies(opportunity.buyoutProfit, false, opportunity.buyoutSaleMethod, minimumCurrentProfit)
+      local buyoutQualifies = Qualifies(
+        opportunity.buyoutProfit,
+        opportunity.buyoutIsUncertain,
+        opportunity.buyoutSaleMethod,
+        minimumCurrentProfit
+      )
       if
         (profitQualifies or buyoutQualifies)
         and (profitQualifies or minimumTypicalProfit <= 0)

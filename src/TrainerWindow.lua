@@ -39,7 +39,7 @@ local function AddProfitTooltip(row)
   if not opportunity or not GameTooltip:IsOwned(row) then
     return
   end
-  local saleMethod = opportunity.saleMethod == "vendor" and "Vendor" or "AH"
+  local saleMethod = ns.Terminology.saleMethods[opportunity.saleMethod]
   GameTooltip:AddDoubleLine(
     ("%s per craft (%s)"):format(ns.Terminology.typicalProfit.label, saleMethod),
     ns.CraftingWindow.FormatProfit(opportunity.perCraft.profit)

@@ -335,6 +335,27 @@ describe("AuctionHousePanel", function()
         assert.is_false(filterDropdown.ResetButton.shown)
       end)
 
+      it("offers disenchanting as a sale only while it's available or chosen", function()
+        setfenv(1, environment)
+        local function SaleLabels()
+          return Labels(MenuEntry(filterDropdown:OpenMenu(), "Sell to"))
+        end
+        assert.are.same({ "Any", "Auction House", "Vendor" }, SaleLabels())
+
+        harness.disenchantValues[100] = {}
+        assert.are.same({ "Any", "Auction House", "Vendor", "Disenchant" }, SaleLabels())
+        MenuEntry(MenuEntry(filterDropdown:OpenMenu(), "Sell to"), "Disenchant"):Pick()
+        assert.are.equal("disenchant", harness.ns.Config.Get("opportunitySaleMethod"))
+        assert.are.equal("Filters: Disenchant", FilterLine())
+
+        harness.disenchantValues[100] = nil
+        assert.are.same(
+          { "Any", "Auction House", "Vendor", "Disenchant" },
+          SaleLabels(),
+          "keeps the choice to change back from"
+        )
+      end)
+
       it("searches its crafts by name or item ID without evaluating them again", function()
         setfenv(1, environment)
         local callsBefore = harness.GetOpportunityCalls()

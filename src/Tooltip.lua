@@ -4,6 +4,8 @@ ns.Tooltip = {}
 
 local LABEL = ns.Terminology.typical.label
 local VENDOR_LABEL = ns.Terminology.vendor.label
+local TYPICAL_DISENCHANT_LABEL = ns.Terminology.typicalDisenchant.label
+local CURRENT_DISENCHANT_LABEL = ns.Terminology.currentDisenchant.label
 local BUYOUT_LABEL = ns.Terminology.current.label
 local LISTED_LABEL = "Listed"
 local SALE_RATE_LABEL = "Sale Rate"
@@ -65,7 +67,7 @@ end
 
 ---@param tooltipFrame GameTooltip
 ---@param label string
----@param result ArbitrageCraftingPlan
+---@param result {isUncertain: boolean, reasons: string[]}
 local function AddCraftingStatusLine(tooltipFrame, label, result)
   if not result.isUncertain then
     return
@@ -170,6 +172,58 @@ local function AddVendor(tooltipFrame, itemLink, itemCount)
   tooltipFrame:AddDoubleLine(VENDOR_LABEL .. countString, FormatMoney(price, WHITE_FONT_COLOR))
 end
 
+-- What disenchanting the item is expected to bring at Current prices, or Typical ones, beside what a
+-- vendor pays, each by its own setting. Gear that can't be auctioned can still be disenchanted.
+-- Returns the value for the details below.
+---@param tooltipFrame GameTooltip
+---@param itemLink string
+---@param itemCount number?
+---@param atCurrent boolean
+---@return ArbitrageDisenchantValue?
+local function AddDisenchant(tooltipFrame, itemLink, itemCount, atCurrent)
+  if not ns.Config.Get(atCurrent and "showCurrentDisenchant" or "showTypicalDisenchant") then
+    return nil
+  end
+
+  local itemID = C_Item.GetItemInfoInstant(itemLink)
+  local disenchant = itemID and ns.Disenchant.GetValue(itemID, atCurrent)
+  if not disenchant then
+    return nil
+  end
+
+  local price, countString = StackPrice(disenchant.value, itemCount)
+  local color = disenchant.isUncertain and NORMAL_FONT_COLOR or WHITE_FONT_COLOR
+  local label = atCurrent and CURRENT_DISENCHANT_LABEL or TYPICAL_DISENCHANT_LABEL
+  tooltipFrame:AddDoubleLine(label .. countString, FormatMoney(price, color))
+  return disenchant
+end
+
+-- With pricing details, what each material the item can disenchant into adds to the disenchant
+-- shown, at Current prices when that shows, as materials are listed, then why either is uncertain.
+---@param tooltipFrame GameTooltip
+---@param current ArbitrageDisenchantValue?
+---@param typical ArbitrageDisenchantValue?
+local function AddDisenchantDetails(tooltipFrame, current, typical)
+  local disenchant = current or typical
+  if disenchant == nil or not ShouldShowPricingDetails() then
+    return
+  end
+
+  tooltipFrame:AddLine("Disenchanting one item (" .. (current and BUYOUT_LABEL or LABEL) .. "):")
+  for _, outcome in ipairs(disenchant.outcomes) do
+    tooltipFrame:AddDoubleLine(
+      "  " .. ns.Disenchant.DescribeOutcome(outcome),
+      outcome.value and FormatMoney(outcome.value, WHITE_FONT_COLOR) or FormatUnknown()
+    )
+  end
+  if current then
+    AddCraftingStatusLine(tooltipFrame, CURRENT_DISENCHANT_LABEL, current)
+  end
+  if typical then
+    AddCraftingStatusLine(tooltipFrame, TYPICAL_DISENCHANT_LABEL, typical)
+  end
+end
+
 -- Gear prices by its first key, its own variant, rather than falling back to the cheapest variant.
 ---@param tooltipFrame GameTooltip
 ---@param itemLink string?
@@ -254,21 +308,32 @@ local function AddCraftingCostLine(tooltipFrame, label, result, multiplier, coun
   )
 end
 
--- Sells the item the way the Opportunities table does: at auction or to a vendor, whichever pays more.
+-- Sells the item the way the Opportunities table does: at auction, to a vendor, or by disenchanting
+-- it, whichever pays most.
 ---@param tooltipFrame GameTooltip
 ---@param marketValue ArbitrageMarketValueResult? nil when the item can't be auctioned or has no Typical price
 ---@param vendorPrice number? what a vendor pays for one, or nil when it buys none
+---@param disenchant ArbitrageDisenchantValue? nil when the item can't be disenchanted
 ---@param craftingCost ArbitrageCraftingPlan
 ---@param multiplier number
 ---@param countString string
-local function AddCraftProfitLine(tooltipFrame, marketValue, vendorPrice, craftingCost, multiplier, countString)
+local function AddCraftProfitLine(
+  tooltipFrame,
+  marketValue,
+  vendorPrice,
+  disenchant,
+  craftingCost,
+  multiplier,
+  countString
+)
   local auctionSale = marketValue and marketValue.value * (1 - ns.Opportunities.AUCTION_HOUSE_CUT_RATE)
-  local sale, method = ns.Opportunities.BestSale(auctionSale, vendorPrice)
+  local sale, method = ns.Opportunities.BestSale(auctionSale, vendorPrice, disenchant and disenchant.value)
   if sale == nil then
     return
   end
 
   local saleIsUncertain = method == "auction" and (marketValue and marketValue.isUncertain == true)
+    or method == "disenchant" and (disenchant and disenchant.isUncertain)
 
   -- Like the Opportunities table, the cut comes off the whole sale before rounding down.
   local proceeds = math.floor(sale * multiplier)
@@ -307,9 +372,8 @@ local function AddCraftingLines(tooltipFrame, itemLink, craftingCost, minimumCra
     local itemID = C_Item.GetItemInfoInstant(itemLink)
     local sellPrice = itemID and ns.Vendor.GetSellPrice(itemID)
     local vendorPrice = sellPrice and sellPrice > 0 and sellPrice or nil
-    if marketValue or vendorPrice then
-      AddCraftProfitLine(tooltipFrame, marketValue, vendorPrice, craftingCost, multiplier, countString)
-    end
+    local disenchant = itemID and ns.Disenchant.GetValue(itemID)
+    AddCraftProfitLine(tooltipFrame, marketValue, vendorPrice, disenchant, craftingCost, multiplier, countString)
   end
 
   if unlearned then
@@ -436,6 +500,8 @@ function ns.Tooltip.Register()
     end
 
     AddVendor(tooltipFrame, itemLink, itemCount)
+    local currentDisenchant = AddDisenchant(tooltipFrame, itemLink, itemCount, true)
+    local typicalDisenchant = AddDisenchant(tooltipFrame, itemLink, itemCount, false)
     AddBuyout(tooltipFrame, itemLink, itemCount)
     AddMarketValue(tooltipFrame, itemLink, itemCount)
     AddListed(tooltipFrame, itemLink)
@@ -444,6 +510,7 @@ function ns.Tooltip.Register()
     if productLink then
       AddRecipeCraftingCost(tooltipFrame, productLink)
     end
+    AddDisenchantDetails(tooltipFrame, currentDisenchant, typicalDisenchant)
     AddLastScan(tooltipFrame, itemLink)
   end)
 end

@@ -84,6 +84,9 @@ local MINIMUM_PROFIT_FILTERS = {
 }
 ---@type table<string, string>
 local RECIPE_FILTER_DESCRIPTIONS = { all = "Including unlearned recipes", unlearned = "Unlearned recipes only" }
+---@type table<string, string>
+local SALE_FILTER_DESCRIPTIONS =
+  { auction = "Sell to Auction House", vendor = "Sell to vendor", disenchant = "Disenchant" }
 ---@type string[]
 local GLOSSARY = {
   ns.Terminology.typical.label .. ": " .. ns.Terminology.typical.definition,
@@ -218,9 +221,9 @@ local function DescribeFilters()
   elseif crafter ~= "" then
     parts[#parts + 1] = "Crafted by " .. crafter
   end
-  local saleMethod = ns.Config.Get("opportunitySaleMethod")
-  if saleMethod ~= "" then
-    parts[#parts + 1] = saleMethod == "vendor" and "Sell to vendor" or "Sell to Auction House"
+  local saleMethod = SALE_FILTER_DESCRIPTIONS[ns.Config.Get("opportunitySaleMethod")]
+  if saleMethod then
+    parts[#parts + 1] = saleMethod
   end
   if not ns.Config.Get("showUncertainOpportunities") then
     parts[#parts + 1] = HIDE_UNCERTAIN_LABEL
@@ -666,13 +669,18 @@ function ns.OpportunityPanel.Create(panel, controlsParent, showScanButtons)
     local saleMenu = rootDescription:CreateButton("Sell to")
     saleMenu:SetTitleAndTextTooltip(
       "Sell to",
-      "Filters crafts by whether they earn more at the Auction House or from a vendor. Each craft is tagged AH or Vendor beside its name."
+      "Filters crafts by whether they earn more at the Auction House, from a vendor, or disenchanted for materials to sell, which needs Disenchant Buddy and an enchanter. Each craft is tagged AH, Vendor, or DE beside its name."
     )
-    AddChoices(saleMenu, "opportunitySaleMethod", {
+    local saleChoices = {
       { value = "", label = "Any" },
       { value = "auction", label = "Auction House" },
       { value = "vendor", label = "Vendor" },
-    })
+    }
+    -- Kept while chosen, even once disenchanting isn't available, so it can be changed back.
+    if ns.Disenchant.IsAvailable() or ns.Config.Get("opportunitySaleMethod") == "disenchant" then
+      saleChoices[#saleChoices + 1] = { value = "disenchant", label = "Disenchant" }
+    end
+    AddChoices(saleMenu, "opportunitySaleMethod", saleChoices)
 
     rootDescription
       :CreateCheckbox(HIDE_UNCERTAIN_LABEL, function()
@@ -682,10 +690,8 @@ function ns.OpportunityPanel.Create(panel, controlsParent, showScanButtons)
       end)
       :SetTitleAndTextTooltip(
         HIDE_UNCERTAIN_LABEL,
-        ("Hides crafts listed only for an uncertain %s, such as one with fewer than 3 days of scans. An uncertain %s doesn't meet Minimum profit (%s)."):format(
-          ns.Terminology.typicalProfit.label,
-          ns.Terminology.typicalProfit.label,
-          ns.Terminology.typical.label
+        ("Hides crafts listed only for an uncertain profit, such as a %s with fewer than 3 days of scans, or a disenchant with an unpriced material. An uncertain profit doesn't meet its minimum."):format(
+          ns.Terminology.typicalProfit.label
         )
       )
   end)

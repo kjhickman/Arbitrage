@@ -29,6 +29,7 @@ read_globals = {
   "CreateObjectPool",
   "CreateScrollBoxListLinearView",
   "CreateSettingsListSectionHeaderInitializer",
+  "DisenchantBuddy",
   "Enum",
   "EventUtil",
   "GameTooltip",

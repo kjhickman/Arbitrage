@@ -616,9 +616,11 @@ describe("ItemTable", function()
       assert.are.same({
         order = {
           "marketValue",
+          "disenchant",
           "profit",
           "roi",
           "buyout",
+          "buyoutDisenchant",
           "craftCost",
           "buyoutCraftCost",
           "buyoutProfit",

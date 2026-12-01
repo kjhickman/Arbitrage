@@ -268,6 +268,52 @@ describe("ItemDetails", function()
       end, "no text matching Estimate")
     end)
 
+    it("prices disenchanting the item, then lists what each material adds before its crafting", function()
+      setfenv(1, environment)
+      harness.itemInfo[901] = { "Strange Dust", "item:901", 1, 1, 1, "", "", 20, "", 901 }
+      local function Disenchant(value, dustValue)
+        return {
+          value = value,
+          isUncertain = false,
+          reasons = {},
+          outcomes = {
+            { itemID = 901, chance = 75, minQuantity = 2, maxQuantity = 3, value = dustValue },
+            { itemID = 902, chance = 25, minQuantity = 1, maxQuantity = 1 },
+          },
+        }
+      end
+      harness.disenchantValues[100] = { current = Disenchant(1805, 1425), typical = Disenchant(2256.25, 1781.25) }
+      harness.disenchantValues[200] = { typical = Disenchant(2256.25, 1781.25) }
+      OpenDatabaseTab()
+      FindRow("100"):Click()
+
+      local body = ReadBody(details)
+      assert.are.same({ "Prices", "Disenchant", "Crafting", "Materials" }, body.headers)
+      assert.are.equal("Per item, at Current prices", body.notes[2])
+      assert.are.same(
+        { "Vendor", "Current Disenchant", "Typical Disenchant", "Current", "Typical" },
+        { unpack(body.labels, 1, 5) }
+      )
+      assert.are.same(
+        { "18s 05c", "22s 56c" },
+        { body.values["Current Disenchant"], body.values["Typical Disenchant"] }
+      )
+      assert.are.equal("14s 25c", body.values["75% 2-3x Strange Dust"])
+      assert.are.equal("—", body.values["25% 1x Item #902"], "leaves a material without a price blank")
+      assert.are.equal(1901, body.icons["75% 2-3x Strange Dust"])
+
+      FindRow("200"):Click()
+      body = ReadBody(details)
+      assert.are.equal("Per item, at Typical prices", body.notes[2], "lists Typical prices without Current ones")
+      assert.are.equal("—", body.values["Current Disenchant"])
+      assert.are.equal("17s 81c", body.values["75% 2-3x Strange Dust"])
+
+      harness.disenchantValues[200] = nil
+      harness.ns.DatabaseIndex.Invalidate()
+      harness.RunAllTimers()
+      assert.are.same({ "Prices" }, ReadBody(details).headers, "leaves it out for an item that doesn't disenchant")
+    end)
+
     it("lists units listed, and TradeSkillMaster's region sales under their own header", function()
       setfenv(1, environment)
       harness.listed["100"] = 12795

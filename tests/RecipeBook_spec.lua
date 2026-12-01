@@ -360,6 +360,36 @@ describe("RecipeBook", function()
     assert.are.same({ "Newer", "Older" }, ns.RecipeBook.GetCharacterNames())
   end)
 
+  it("keeps whether each character can disenchant, even one with no recipes, until it can't", function()
+    setfenv(1, environment)
+    local characters = ARBITRAGE_RECIPES[realm].characters
+    assert.is_false(ns.RecipeBook.HasEnchanter())
+
+    assert.is_true(ns.RecipeBook.SetCanDisenchant(true))
+    assert.is_false(ns.RecipeBook.SetCanDisenchant(true), "reports no change")
+    assert.is_true(ns.RecipeBook.HasEnchanter())
+    assert.is_false(ns.RecipeBook.PruneProfessions({}))
+    ns.RecipeBook.Init()
+    assert.is_true(ns.RecipeBook.HasEnchanter(), "keeps a character that only disenchants, between sessions")
+    assert.are.same({ "Newer", "Older" }, ns.RecipeBook.GetCharacterNames(), "but it crafts nothing")
+    assert.are.equal(2, ns.RecipeBook.GetStatus().characterCount)
+
+    assert.is_true(ns.RecipeBook.SetCanDisenchant(false))
+    assert.is_false(ns.RecipeBook.HasEnchanter())
+    ns.RecipeBook.PruneProfessions({})
+    assert.is_nil(characters["Test Character"], "drops the character once it has nothing to keep")
+
+    function UnitName()
+      return "Newer"
+    end
+    ns.RecipeBook.SetCanDisenchant(true)
+    ns.RecipeBook.SetCanDisenchant(false)
+    assert.is_table(characters.Newer, "keeps a character's recipes when it drops Enchanting")
+    ns.RecipeBook.SetCanDisenchant(true)
+    ns.RecipeBook.ForgetCharacter("newer")
+    assert.is_false(ns.RecipeBook.HasEnchanter(), "forgets it with the character")
+  end)
+
   it("lists each profession once across characters", function()
     setfenv(1, environment)
     ARBITRAGE_RECIPES[realm].characters.Newer.professions.Engineering = { updatedAt = 3, recipes = {} }

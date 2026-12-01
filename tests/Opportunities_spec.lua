@@ -165,6 +165,7 @@ describe("Opportunities", function()
         end,
       },
     }
+    assert(loadfile("src/Disenchant.lua"), "loads Disenchant.lua")("Arbitrage", ns)
     assert(loadfile("src/Opportunities.lua"), "loads Opportunities.lua")("Arbitrage", ns)
   end)
 
@@ -665,6 +666,110 @@ describe("Opportunities", function()
       )
       assert(ns.Opportunities.Get().items[1].profit == 10, "finds a vendor opportunity after item data arrives")
       assert(not ns.Opportunities.HandleItemInfoReceived(600, true), "clears completed price requests")
+    end)
+  end)
+
+  describe("disenchanting", function()
+    local DUST, ESSENCE = 900, 901
+    local disenchantResults
+
+    local function Find(itemID)
+      for _, opportunity in ipairs(ns.Opportunities.Get().items) do
+        if opportunity.itemID == itemID then
+          return opportunity
+        end
+      end
+    end
+
+    before_each(function()
+      setfenv(1, environment)
+      -- A crafted green that always disenchants into two dust.
+      disenchantResults = { [650] = { { itemId = DUST, probability = 100, minQuantity = 2, maxQuantity = 2 } } }
+      FakeDisenchantBuddy(disenchantResults)
+      ns.RecipeBook.HasEnchanter = function()
+        return true
+      end
+      C_Item.IsItemDataCachedByID = function()
+        return true
+      end
+      outputs[#outputs + 1] = { outputItemID = 650, sources = {} }
+      typicalCosts[650] = { cost = 2000, outputQuantity = 1, isUncertain = false, reasons = {} }
+      minimumCosts[650] = { cost = 1500, outputQuantity = 1, isUncertain = false, reasons = {} }
+      -- The green nets 1,900 at its Typical price and 1,710 at its Current one, and the two dust
+      -- 2,850 and 1,900.
+      marketValues[650] = { value = 2000, isUncertain = false, reasons = {} }
+      latestBuyouts[650] = 1800
+      marketValues[DUST] = { value = 1500, isUncertain = false, reasons = {} }
+      latestBuyouts[DUST] = 1000
+    end)
+
+    it("disenchants a craft when that pays more, at Typical and at Current prices", function()
+      setfenv(1, environment)
+      local opportunity = Find(650)
+      assert.are.same({ "disenchant", 850, false }, {
+        opportunity.saleMethod,
+        opportunity.profit,
+        opportunity.isUncertain,
+      })
+      assert.are.same({ "disenchant", 400, false }, {
+        opportunity.buyoutSaleMethod,
+        opportunity.buyoutProfit,
+        opportunity.buyoutIsUncertain,
+      })
+      assert.are.equal(2850, opportunity.perCraft.saleProceeds)
+      assert.are.same({ 2850, false }, { opportunity.disenchant, opportunity.disenchantIsUncertain })
+      assert.are.same({ 1900, false }, { opportunity.buyoutDisenchant, opportunity.buyoutDisenchantIsUncertain })
+      assert.are.equal("auction", Find(100).saleMethod, "leaves crafts that don't disenchant alone")
+      assert.is_nil(Find(100).disenchant)
+    end)
+
+    it("keeps an Auction House or vendor sale that pays as much, since disenchanting takes another step", function()
+      setfenv(1, environment)
+      marketValues[650].value = 3000
+      assert.are.equal("auction", Find(650).saleMethod)
+
+      sellPrices[650] = 2850
+      assert.are.equal("vendor", Find(650).saleMethod)
+
+      sellPrices[650] = nil
+      marketValues[650].value = 2999
+      assert.are.equal("disenchant", Find(650).saleMethod, "wins once it pays a copper more")
+    end)
+
+    it("lists a craft no Auction House has priced when it can be disenchanted", function()
+      setfenv(1, environment)
+      marketValues[650] = nil
+      latestBuyouts[650] = nil
+      local opportunity = Find(650)
+      assert.are.equal(850, opportunity.profit)
+      assert.are.equal(400, opportunity.buyoutProfit)
+    end)
+
+    it("makes either profit uncertain with its disenchant, and hides it with uncertain crafts", function()
+      setfenv(1, environment)
+      table.insert(disenchantResults[650], { itemId = ESSENCE, probability = 20, minQuantity = 1, maxQuantity = 1 })
+      marketValues[ESSENCE] = { value = 10, isUncertain = true, reasons = { "fewer than 3 days of scans" } }
+      local opportunity = Find(650)
+      assert.is_true(opportunity.isUncertain)
+      assert.is_true(opportunity.disenchantIsUncertain)
+      assert.is_true(opportunity.buyoutDisenchantIsUncertain)
+      assert.are.same({ "fewer than 3 days of scans" }, opportunity.reasons)
+      assert.is_true(opportunity.buyoutIsUncertain, "the essence has no Current price")
+      assert.are.same({ "no price for a disenchant material" }, opportunity.buyoutReasons)
+
+      settings.showUncertainOpportunities = false
+      assert.is_nil(Find(650))
+
+      latestBuyouts[ESSENCE] = 10
+      opportunity = Find(650)
+      assert.is_false(opportunity.buyoutIsUncertain)
+      assert.is_true(opportunity.profitMissesFilters, "lists it for its certain Current Profit")
+    end)
+
+    it("shows only crafts that sell best disenchanted when that's the chosen sale method", function()
+      setfenv(1, environment)
+      settings.opportunitySaleMethod = "disenchant"
+      assert.are.same({ 650 }, ItemIDs(ns.Opportunities.Get()))
     end)
   end)
 

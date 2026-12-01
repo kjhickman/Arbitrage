@@ -169,6 +169,11 @@ describe("Config", function()
     assert(ARBITRAGE_CONFIG.showMinimumCraftCost == true, "adds missing defaults")
     assert(ARBITRAGE_CONFIG.showCraftProfit == false, "hides Typical Profit by default")
     assert.are.same(
+      { true, true },
+      { ARBITRAGE_CONFIG.showCurrentDisenchant, ARBITRAGE_CONFIG.showTypicalDisenchant },
+      "shows both disenchants by default"
+    )
+    assert.are.same(
       { false, true, false },
       { ARBITRAGE_CONFIG.showListed, ARBITRAGE_CONFIG.showSaleRate, ARBITRAGE_CONFIG.showAverageSalePrice },
       "shows Sale Rate alone of the listing and sales lines by default"
@@ -247,6 +252,10 @@ describe("Config", function()
     assert.are.equal("Alchemy", ns.Config.Get("opportunityProfession"))
     assert.are.equal(ns.Config.CURRENT_CHARACTER, ns.Config.Get("opportunityCrafter"))
     assert.are.equal("vendor", ns.Config.Get("opportunitySaleMethod"))
+
+    ARBITRAGE_CONFIG = { opportunitySaleMethod = "disenchant" }
+    ns.Config.Init()
+    assert.are.equal("disenchant", ns.Config.Get("opportunitySaleMethod"))
 
     ARBITRAGE_CONFIG = { opportunitySaleMethod = "trade" }
     ns.Config.Init()
@@ -371,6 +380,8 @@ describe("Config", function()
       end
       assert.are.same({
         "Show Vendor",
+        "Show Current Disenchant",
+        "Show Typical Disenchant",
         "Show Current",
         "Show Typical",
         "Show Listed",

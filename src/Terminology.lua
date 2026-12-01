@@ -20,6 +20,22 @@ ns.Terminology.vendor = {
 }
 
 ---@type ArbitrageTerm
+ns.Terminology.typicalDisenchant = {
+  label = "Typical Disenchant",
+  definition = "What disenchanting one item is expected to bring at Typical prices, selling its materials at the Auction House after the 5% cut, or to a vendor when that pays more. Needs Disenchant Buddy and a character on the realm with Enchanting.",
+}
+
+---@type ArbitrageTerm
+ns.Terminology.currentDisenchant = {
+  label = "Current Disenchant",
+  definition = "What disenchanting one item is expected to bring at Current prices, selling its materials at the Auction House after the 5% cut, or to a vendor when that pays more. Needs Disenchant Buddy and a character on the realm with Enchanting.",
+}
+
+-- The short tags for how a craft sells, beside its name and its profits.
+---@type table<ArbitrageSaleMethod, string>
+ns.Terminology.saleMethods = { auction = "AH", vendor = "Vendor", disenchant = "DE" }
+
+---@type ArbitrageTerm
 ns.Terminology.typical = {
   label = "Typical",
   definition = "The item's usual price over the last 14 days.",
@@ -46,13 +62,13 @@ ns.Terminology.currentCraftCost = {
 ---@type ArbitrageTerm
 ns.Terminology.typicalProfit = {
   label = "Typical Profit",
-  definition = "Profit from crafting and selling an item at Typical prices, or to a vendor when that pays more. Accounts for the 5% Auction House cut.",
+  definition = "Profit from crafting and selling an item at Typical prices, or to a vendor or by disenchanting it when that pays more. Accounts for the 5% Auction House cut.",
 }
 
 ---@type ArbitrageTerm
 ns.Terminology.currentProfit = {
   label = "Current Profit",
-  definition = "Profit from crafting and selling an item at Current prices, or to a vendor when that pays more. Accounts for the 5% Auction House cut.",
+  definition = "Profit from crafting and selling an item at Current prices, or to a vendor or by disenchanting it when that pays more. Accounts for the 5% Auction House cut.",
 }
 
 ---@type ArbitrageTerm

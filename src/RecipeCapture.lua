@@ -3,6 +3,7 @@ local _, ns = ...
 ns.RecipeCapture = {}
 
 local MAX_LISTED_RECIPES = 5
+local ENCHANTING_SKILL_LINE = 333
 
 local scanning = false
 local incompleteWarnings = {}
@@ -186,21 +187,25 @@ local function PackSlots(...)
   return select("#", ...), { ... }
 end
 
----@return table<string, boolean>?
+-- The character's professions by name, and whether one is Enchanting, known by its skill line in
+-- any language. Nil while the skills are still loading.
+---@return table<string, boolean>?, boolean
 local function CollectActiveProfessions()
   local active = {}
+  local canDisenchant = false
   local count, slots = PackSlots(GetProfessions())
   for slot = 1, count do
     local skillIndex = slots[slot]
     if skillIndex ~= nil then
       if not IsPositiveInteger(skillIndex) then
-        return nil
+        return nil, false
       end
       local name, _, _, _, _, _, skillLine = GetProfessionInfo(skillIndex)
       if type(name) ~= "string" or name == "" then
-        return nil
+        return nil, false
       end
       active[name] = true
+      canDisenchant = canDisenchant or skillLine == ENCHANTING_SKILL_LINE
 
       if IsPositiveInteger(skillLine) then
         ---@cast skillLine number
@@ -216,11 +221,11 @@ local function CollectActiveProfessions()
       end
     end
   end
-  return active
+  return active, canDisenchant
 end
 
 local function PruneLearnedProfessions()
-  local active = CollectActiveProfessions()
+  local active, canDisenchant = CollectActiveProfessions()
   if active == nil then
     return
   end
@@ -231,7 +236,8 @@ local function PruneLearnedProfessions()
     end
   end
 
-  if ns.RecipeBook.PruneProfessions(active) then
+  local changed = ns.RecipeBook.SetCanDisenchant(canDisenchant)
+  if ns.RecipeBook.PruneProfessions(active) or changed then
     ns.OpportunityPanel.Refresh()
     ns.CraftingWindow.Refresh()
     ns.DatabaseIndex.Invalidate()

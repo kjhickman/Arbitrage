@@ -229,9 +229,29 @@ describe("CraftingWindow", function()
     assert.same({ "Typical Profit (AH)", "+150c" }, GameTooltip.lines[3])
     assert.same({ "Current Profit (AH)", "+200c" }, GameTooltip.lines[4])
     assert.are.equal(
-      "Per item. AH profits include the 5% cut; excludes deposits, inventory, sale rate, and cooldowns.",
+      "Per item. AH and DE profits include the 5% cut; excludes deposits, inventory, sale rate, and cooldowns.",
       GameTooltip.lines[5][1]
     )
+  end)
+
+  it("tags disenchant profits and explains why either profit is uncertain, each reason once", function()
+    setfenv(1, environment)
+    local estimate = estimates.first
+    estimate.saleMethod, estimate.buyoutSaleMethod = "disenchant", "disenchant"
+    estimate.isUncertain = true
+    estimate.reasons = { "fewer than 3 days of scans", "no price for a disenchant material" }
+    estimate.buyoutIsUncertain = true
+    estimate.buyoutReasons = { "no price for a disenchant material" }
+    ns.CraftingWindow.Register()
+    local row = rows[1]
+    row.hooks.OnEnter(row)
+    assert.same({ "Typical Profit (DE)", "+150c" }, GameTooltip.lines[3])
+    assert.same({ "Current Profit (DE)", "+200c" }, GameTooltip.lines[4])
+    assert.are.equal("fewer than 3 days of scans, no price for a disenchant material", GameTooltip.lines[5][1])
+
+    estimate.isUncertain, estimate.reasons = false, {}
+    row.hooks.OnEnter(row)
+    assert.are.equal("no price for a disenchant material", GameTooltip.lines[5][1], "explains Current Profit alone")
   end)
 
   it("updates reused rows for losses and break-even crafts", function()
@@ -370,6 +390,7 @@ describe("CraftingWindow", function()
     }
     assert(loadfile("src/CraftingPlanner.lua"))("Arbitrage", ns)
     assert(loadfile("src/Crafting.lua"))("Arbitrage", ns)
+    assert(loadfile("src/Disenchant.lua"))("Arbitrage", ns)
     assert(loadfile("src/Opportunities.lua"))("Arbitrage", ns)
 
     ns.CraftingWindow.Register()

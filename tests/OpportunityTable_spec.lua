@@ -71,9 +71,9 @@ describe("OpportunityTable", function()
     setfenv(1, environment)
     local headerExplanations = {
       ["Typical Craft Cost"] = "Cheapest way to make one item at Typical prices, including vendors and intermediate crafts.",
-      ["Typical Profit"] = "Profit from crafting and selling an item at Typical prices, or to a vendor when that pays more. Accounts for the 5% Auction House cut.",
+      ["Typical Profit"] = "Profit from crafting and selling an item at Typical prices, or to a vendor or by disenchanting it when that pays more. Accounts for the 5% Auction House cut.",
       ["Current Craft Cost"] = "Cheapest way to make one item at Current prices, including vendors and intermediate crafts.",
-      ["Current Profit"] = "Profit from crafting and selling an item at Current prices, or to a vendor when that pays more. Accounts for the 5% Auction House cut.",
+      ["Current Profit"] = "Profit from crafting and selling an item at Current prices, or to a vendor or by disenchanting it when that pays more. Accounts for the 5% Auction House cut.",
     }
     for label, explanation in pairs(headerExplanations) do
       local header = headers[label]
@@ -285,6 +285,56 @@ describe("OpportunityTable", function()
     assert.are.equal("5c", values["  Item #301 x0.5 (Auction House)"], "names materials without item data by ID")
   end)
 
+  it("tags disenchant sales, colors an uncertain Current Profit, and lists what one disenchants into", function()
+    setfenv(1, environment)
+    harness.itemInfo[901] = { "Strange Dust", "item:901", 1, 1, 1, "", "", 20, "", 901 }
+    local outcomes = {
+      { itemID = 901, chance = 75, minQuantity = 2, maxQuantity = 3, value = 1781.25 },
+      { itemID = 902, chance = 25, minQuantity = 1, maxQuantity = 1 },
+    }
+    harness.disenchantValues[100] = {
+      typical = { value = 1781.25, isUncertain = true, reasons = {}, outcomes = outcomes },
+      current = { value = 1781.25, isUncertain = true, reasons = {}, outcomes = outcomes },
+    }
+    local opportunity = {
+      itemID = 100,
+      outputQuantity = 1,
+      saleMethod = "disenchant",
+      craftCost = 80,
+      profit = 1701,
+      buyoutSaleMethod = "disenchant",
+      buyoutCraftCost = 70,
+      buyoutProfit = 1711,
+      buyoutReasons = { "no price for a disenchant material" },
+      buyoutIsUncertain = true,
+      sources = {},
+      reasons = {},
+      isUncertain = false,
+    }
+    harness.SetOpportunityResult({ totalCount = 1, pricedCount = 1, profitableCount = 1, items = { opportunity } })
+    harness.ns.OpportunityPanel.Refresh()
+    local row = opportunityRows[1]
+    assert.are.equal("DE", row.saleMethod.text)
+    assert.are.same({ 1, 1, 1 }, row.profit.textColor)
+    assert.are.same(
+      { 1, 0.82, 0 },
+      row.buyoutProfit.textColor,
+      "colors a Current Profit an unpriced material makes uncertain"
+    )
+
+    local lines, values = Hover(row)
+    assert.are.same({ " ", "Crafted by: Known recipe", "Disenchanting one item at Current prices:" }, lines)
+    assert.are.same({ ["  75% 2-3x Strange Dust"] = "17s 81c", ["  25% 1x Item #902"] = "—" }, values)
+
+    opportunity.buyoutSaleMethod = "auction"
+    harness.ns.OpportunityPanel.Refresh()
+    assert.are.equal("Disenchanting one item at Typical prices:", Hover(row)[3], "follows the profit that disenchants")
+
+    opportunity.saleMethod = "auction"
+    harness.ns.OpportunityPanel.Refresh()
+    assert.are.same({ " ", "Crafted by: Known recipe" }, Hover(row))
+  end)
+
   it("adds a Sale Rate column only when the Companion brought region-wide sales", function()
     setfenv(1, environment)
     assert.is_nil(headers["Sale Rate"])
@@ -439,6 +489,82 @@ describe("OpportunityTable", function()
     assert.are.same({ "Alpha", "Bravo", "Charlie" }, FirstNames())
     headers["Current ROI"]:Click()
     assert.are.same({ "Bravo", "Alpha", "Charlie" }, FirstNames())
+  end)
+
+  it("shows Typical and Current Disenchant columns once chosen, only while disenchanting is available", function()
+    setfenv(1, environment)
+    local function ShowDisenchants()
+      harness.ns.Config.Set("opportunityColumns", {
+        shown = {
+          marketValue = true,
+          disenchant = true,
+          buyout = true,
+          buyoutDisenchant = true,
+          buyoutCraftCost = false,
+          buyoutProfit = false,
+        },
+        widths = { marketValue = 60, disenchant = 80, buyout = 60, buyoutDisenchant = 80 },
+      })
+    end
+    Open(ShowDisenchants)
+    setfenv(1, environment)
+    assert.is_nil(headers["Typical Disenchant"], "leaves them out without Disenchant Buddy and an enchanter")
+    assert.is_nil(headers["Current Disenchant"])
+
+    Open(function()
+      ShowDisenchants()
+      harness.disenchantValues[100] = {}
+    end)
+    setfenv(1, environment)
+    local function X(label)
+      return headers[label].points[1][4]
+    end
+    assert(X("Typical") < X("Typical Disenchant") and X("Typical Disenchant") < X("Typical Craft Cost"))
+    assert(X("Current") < X("Current Disenchant"), "sits each beside its price")
+    local header = headers["Current Disenchant"]
+    header.scripts.OnEnter(header)
+    assert.are.equal(harness.ns.Terminology.currentDisenchant.definition, harness.tooltipLines[#harness.tooltipLines])
+    header.scripts.OnLeave(header)
+
+    harness.itemInfo[1] = { "Alpha", "item:1", 1, 1, 1, "", "", 20, "", 1 }
+    harness.itemInfo[2] = { "Bravo", "item:2", 1, 1, 1, "", "", 20, "", 2 }
+    local function Craft(itemID, profit, typical, current)
+      return {
+        itemID = itemID,
+        outputQuantity = 1,
+        craftCost = 100,
+        profit = profit,
+        disenchant = typical,
+        disenchantIsUncertain = false,
+        buyoutDisenchant = current,
+        buyoutDisenchantIsUncertain = current ~= nil,
+        sources = {},
+        reasons = {},
+        isUncertain = false,
+      }
+    end
+    harness.SetOpportunityResult({
+      totalCount = 2,
+      pricedCount = 2,
+      profitableCount = 2,
+      items = { Craft(1, 50, 2256.25, 1781.25), Craft(2, 60) },
+    })
+    harness.ns.OpportunityPanel.Refresh()
+    local rows = scrollBox.frames
+    local function Texts(row)
+      return {
+        row.itemName.text,
+        harness.PlainMoney(row.disenchant.text),
+        harness.PlainMoney(row.buyoutDisenchant.text),
+      }
+    end
+    assert.are.same({ "Bravo", "—", "—" }, Texts(rows[1]))
+    assert.are.same({ "Alpha", "22s 56c", "17s 81c" }, Texts(rows[2]))
+    assert.are.same({ 1, 1, 1 }, rows[2].disenchant.textColor)
+    assert.are.same({ 1, 0.82, 0 }, rows[2].buyoutDisenchant.textColor, "colors an uncertain disenchant yellow")
+
+    header:Click()
+    assert.are.equal("Alpha", rows[1].itemName.text, "sorts the most valuable disenchant first")
   end)
 
   describe("column sorting", function()

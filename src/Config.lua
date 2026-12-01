@@ -4,6 +4,8 @@ ns.Config = {}
 
 ---@class ArbitrageConfig
 ---@field showVendor boolean
+---@field showCurrentDisenchant boolean
+---@field showTypicalDisenchant boolean
 ---@field showMarketValue boolean
 ---@field showBuyout boolean
 ---@field showListed boolean
@@ -21,7 +23,7 @@ ns.Config = {}
 ---@field minimumTypicalProfit number copper; Opportunities threshold for Typical Profit; zero leaves it unchecked
 ---@field opportunityProfession string empty for every profession
 ---@field opportunityCrafter string empty for every character, or ns.Config.CURRENT_CHARACTER
----@field opportunitySaleMethod ""|"auction"|"vendor" empty for either
+---@field opportunitySaleMethod ""|ArbitrageSaleMethod empty for any
 ---@field opportunityRecipes "known"|"all"|"unlearned" crafts a character knows, crafts no character knows that one could learn, or both
 ---@field databaseFilters table ArbitrageDatabaseFilterState, whose shape DatabaseFilters checks
 ---@field opportunityColumns table ArbitrageSavedColumnLayout for both Opportunities tables, whose shape ItemTable checks
@@ -38,6 +40,8 @@ local config
 ---@type ArbitrageConfig
 local defaults = {
   showVendor = true,
+  showCurrentDisenchant = true,
+  showTypicalDisenchant = true,
   showMarketValue = true,
   showBuyout = true,
   showListed = false,
@@ -81,6 +85,7 @@ local SALE_METHODS = {
   [""] = true,
   auction = true,
   vendor = true,
+  disenchant = true,
 }
 
 local RECIPE_FILTERS = { known = true, all = true, unlearned = true }
@@ -234,6 +239,8 @@ function ns.Config.RegisterOptionsPanel()
   layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Item Tooltips"))
 
   CreateTermCheckbox(category, "showVendor", ns.Terminology.vendor)
+  CreateTermCheckbox(category, "showCurrentDisenchant", ns.Terminology.currentDisenchant)
+  CreateTermCheckbox(category, "showTypicalDisenchant", ns.Terminology.typicalDisenchant)
   CreateTermCheckbox(category, "showBuyout", ns.Terminology.current)
   CreateTermCheckbox(category, "showMarketValue", ns.Terminology.typical)
   Settings.CreateCheckbox(

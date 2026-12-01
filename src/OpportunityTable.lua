@@ -7,6 +7,8 @@ ns.OpportunityTable = {}
 ---@field skillUp Texture
 ---@field nameWidth number how wide the name is without a skill-up icon beside it
 ---@field marketValue FontString? each column's cell, once the column shows
+---@field disenchant FontString?
+---@field buyoutDisenchant FontString?
 ---@field craftCost FontString?
 ---@field profit FontString?
 ---@field roi FontString?
@@ -59,13 +61,15 @@ local function OptionalSignedMoney(value)
 end
 
 -- Money columns fit "+9999g 99s": a sign and six digits of about 7 pixels, two coin icons of 14
--- and a space come to about 81 pixels, so 96 leaves slack. The Craft Cost columns are wider for
--- their labels. Typical, Typical ROI, Current, and Current ROI show once chosen, beside the columns
--- they explain; Sale Rate shows last, and only when the Companion brought sales. Gray marks a
--- profit, and its ROI, that misses the filters the craft passes on its other profit.
+-- and a space come to about 81 pixels, so 96 leaves slack. The Craft Cost and Disenchant columns are
+-- wider for their labels. Typical, Typical Disenchant, Typical ROI, and their Current twins show once chosen,
+-- beside the columns they explain, the disenchants only when disenchanting is available; Sale Rate
+-- shows last, only when the Companion brought sales. Gray marks a profit, and its ROI, that misses
+-- the filters the craft passes on its other profit.
 ---@param withSales boolean
+---@param withDisenchant boolean
 ---@return ArbitrageItemTableColumn[]
-local function Columns(withSales)
+local function Columns(withSales, withDisenchant)
   local Terminology = ns.Terminology
   return {
     {
@@ -76,6 +80,17 @@ local function Columns(withSales)
       explanation = Terminology.typical.definition,
       format = function(opportunity)
         return OptionalMoney(opportunity.marketValue), opportunity.marketValueIsUncertain
+      end,
+    },
+    {
+      key = "disenchant",
+      label = Terminology.typicalDisenchant.label,
+      width = 120,
+      hidden = true,
+      unavailable = not withDisenchant,
+      explanation = Terminology.typicalDisenchant.definition,
+      format = function(opportunity)
+        return OptionalMoney(opportunity.disenchant), opportunity.disenchantIsUncertain
       end,
     },
     {
@@ -118,6 +133,17 @@ local function Columns(withSales)
       end,
     },
     {
+      key = "buyoutDisenchant",
+      label = Terminology.currentDisenchant.label,
+      width = 120,
+      hidden = true,
+      unavailable = not withDisenchant,
+      explanation = Terminology.currentDisenchant.definition,
+      format = function(opportunity)
+        return OptionalMoney(opportunity.buyoutDisenchant), opportunity.buyoutDisenchantIsUncertain
+      end,
+    },
+    {
       key = "buyoutCraftCost",
       label = Terminology.currentCraftCost.label,
       width = 120,
@@ -132,7 +158,9 @@ local function Columns(withSales)
       width = 96,
       explanation = Terminology.currentProfit.definition,
       format = function(opportunity)
-        return OptionalSignedMoney(opportunity.buyoutProfit), false, opportunity.buyoutProfitMissesFilters
+        return OptionalSignedMoney(opportunity.buyoutProfit),
+          opportunity.buyoutIsUncertain,
+          opportunity.buyoutProfitMissesFilters
       end,
     },
     {
@@ -143,7 +171,9 @@ local function Columns(withSales)
       explanation = Terminology.currentRoi.definition,
       format = function(opportunity)
         local buyoutRoi = opportunity.buyoutRoi
-        return buyoutRoi and FormatReturn(buyoutRoi), false, opportunity.buyoutProfitMissesFilters
+        return buyoutRoi and FormatReturn(buyoutRoi),
+          opportunity.buyoutIsUncertain,
+          opportunity.buyoutProfitMissesFilters
       end,
     },
     {
@@ -202,12 +232,6 @@ local function AddSkillUps(sources)
   end
 end
 
----@param method ("auction"|"vendor")?
----@return string
-local function SaleLabel(method)
-  return method == "vendor" and "Vendor" or "AH"
-end
-
 ---@param opportunity ArbitrageCraftOpportunity
 local function AddMaterials(opportunity)
   local priced, materials = ns.ItemDetails.ListMaterials(opportunity)
@@ -221,6 +245,29 @@ local function AddMaterials(opportunity)
     GameTooltip:AddDoubleLine(
       "  " .. material.name .. " x" .. FormatQuantity(material.quantity) .. " (" .. material.source .. ")",
       FormatMoney(material.cost)
+    )
+  end
+end
+
+-- For a craft that sells best disenchanted, what one item disenchants into, at the prices of the
+-- profit that disenchants it: Current, as its materials are priced, when that one does.
+---@param opportunity ArbitrageCraftOpportunity
+local function AddDisenchantOutcomes(opportunity)
+  local atCurrent = opportunity.buyoutSaleMethod == "disenchant"
+  if not atCurrent and opportunity.saleMethod ~= "disenchant" then
+    return
+  end
+  local disenchant = ns.Disenchant.GetValue(opportunity.itemID, atCurrent)
+  if not disenchant then
+    return
+  end
+
+  local price = atCurrent and ns.Terminology.current or ns.Terminology.typical
+  GameTooltip:AddLine("Disenchanting one item at " .. price.label .. " prices:")
+  for _, outcome in ipairs(disenchant.outcomes) do
+    GameTooltip:AddDoubleLine(
+      "  " .. ns.Disenchant.DescribeOutcome(outcome),
+      outcome.value and FormatMoney(outcome.value) or "—"
     )
   end
 end
@@ -244,6 +291,7 @@ local function AddOpportunityTooltipLines(opportunity)
     AddSkillUps(opportunity.sources)
   end
   AddMaterials(opportunity)
+  AddDisenchantOutcomes(opportunity)
 end
 
 ---@param row ArbitrageOpportunityRow
@@ -295,7 +343,7 @@ local function PopulateRow(row, opportunity, itemName)
   local quantitySuffix = opportunity.outputQuantity > 1 and " (x" .. opportunity.outputQuantity .. ")" or ""
   row.itemName:SetText(itemName .. quantitySuffix)
   PopulateSkillUp(row, opportunity)
-  row.saleMethod:SetText(SaleLabel(opportunity.saleMethod or opportunity.buyoutSaleMethod))
+  row.saleMethod:SetText(ns.Terminology.saleMethods[opportunity.saleMethod or opportunity.buyoutSaleMethod])
 end
 
 -- Every Opportunities table shares one layout of columns and sort.
@@ -307,9 +355,9 @@ function ns.OpportunityTable.Create(parent, onSelect, contextMenu)
   return ns.ItemTable.Create(parent, {
     itemLabel = "Item",
     minItemWidth = MIN_ITEM_WIDTH,
-    -- The Companion's sales are read at login, so whether there are any can't change while the
-    -- window is open.
-    columns = Columns(ns.Database.HasSales()),
+    -- The Companion's sales are read at login, and enchanters are recorded as characters log in, so
+    -- whether there are sales or anyone to disenchant is known by the time a table is made.
+    columns = Columns(ns.Database.HasSales(), ns.Disenchant.IsAvailable()),
     layoutKey = "opportunityColumns",
     defaultSortKey = "profit",
     initializeRow = InitializeRow,
