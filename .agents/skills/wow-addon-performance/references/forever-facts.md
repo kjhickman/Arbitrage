@@ -1,0 +1,80 @@
+# Client facts, with their evidence
+
+Facts about the client that the rest of this skill relies on, each with where it came from and when. Clients patch without notice, so treat anything **reported** or **unverified** as a lead, and re-check anything that matters before building on it.
+
+Status:
+
+- **verified**: read in Blizzard's shipped UI source or API documentation for the client (via the `wow` MCP server), or reproduced in Lua 5.1.
+- **reported**: stated by a named source (wiki, Blizzard post, a shipping addon's code or issue), not checked first-hand.
+- **unverified**: inferred, or sources disagree.
+
+Checked 2026-12-02 against Forever client 1.60.1 (UI source synced 2026-11-20) unless noted.
+
+## The client
+
+| Fact | Status | Source | Re-check |
+|---|---|---|---|
+| WoW: Forever is Interface 16001, client 1.60.1, internal name Camelot, `WOW_PROJECT_ID` 18. TOC suffixes `_Forever` and `_Camelot`. | reported | warcraft.wiki.gg TOC_format; Tautellini forever-addon-development.md | `/run print(GetBuildInfo()) print(WOW_PROJECT_ID)` |
+| Forever is in the Mainline code family and "shares Mainline WoW's UI architecture, including the vast majority of APIs available in 12.1.5". Classic Era addons don't load. | reported | Blizzard, 2026-09-15, quoted on warcraft.wiki.gg Patch_1.60.1/API_changes | `wow_api_diff` for any API |
+| Midnight's addon restrictions, secret values included, are active on Forever. | reported | same Blizzard post | `C_Secrets.HasSecretRestrictions()` |
+| Forever adds `import(moduleName)` (formerly `require`) and `C_DateAndTime.IsDayTime`; neither exists on Retail. | verified | `wow_api_diff` | `wow_api_diff` |
+| The Auction House, Item, and TradeSkillUI API docs carry no secret-return annotations. | verified | grep of `Blizzard_APIDocumentationGenerated` | `wow_ui_grep "SecretReturns"` in those files |
+| `C_AuctionHouse.StartCommoditiesPurchase`, `PlaceBid`, `PostItem`, `PostCommodity`, `CancelAuction` are restricted: they need a hardware event. | verified (`HasRestrictions`) / reported (hardware event: wiki) | AuctionHouseDocumentation.lua; warcraft.wiki.gg | `wow_api_search` |
+| GUID server and spawn parts are obfuscated per session on Forever; trial accounts can't send addon messages. | reported | warcraft.wiki.gg Patch_1.60.1/API_changes | |
+
+## Lua and runtime
+
+| Fact | Status | Source | Re-check |
+|---|---|---|---|
+| Lua is a modified PUC Lua 5.1, not LuaJIT. No `io`, `os`, `debug`, `require`, `load`, `loadfile`, `dofile`, `string.dump`. | verified | warcraft.wiki.gg Lua_functions; API index | `wow_api_search` |
+| Mainline has `table.create`, `table.count`, `table.isempty`, `table.keys`, `table.values`, `table.removeunordered`, `string.contains`, `string.startswith`, `math.clamp` in C. | verified | API index (LuaTableExtensions, LuaStringExtensions) | `wow_api_search table.create` |
+| `Mixin` and `CreateFromMixins` are native functions, not Lua. | verified | API index (FrameScript) | `wow_api_search Mixin` |
+| Lua time is metered per second with a burst allowance, separately for normal and restricted states: `GetScriptBucketThrottleLimits()` returns `luaScriptBucketThrottleMaxMsPerSecondNormal`, `...Restricted`, `...MaxMsBurstNormal`, `...Restricted`. | verified (fields) / unverified (values and exact meaning) | FrameScriptDocumentation.lua | print it in game |
+| Classic Era 1.15.9 (July 2026) tightened the limit during login; Questie's init coroutines died until it cut total login work. Whether Forever does the same is unknown. | reported / unverified for Forever | Questie #7711, PR #7716 | watch for "script ran too long" at login |
+| In-combat "script ran too long" threshold: about 100–250 ms in past reports. | unverified | wowinterface t=45431; WoWUIBugs #395 | |
+| The collector is incremental; addons share one Lua state. WoW's pause and step settings are unknown. | verified (shared state) / unverified (settings) | warcraft.wiki.gg collectgarbage | |
+
+## UI internals
+
+| Fact | Status | Source | Re-check |
+|---|---|---|---|
+| `TOOLTIP_UPDATE_TIME = 0.2`; `GameTooltip_OnUpdate` calls the owner's `UpdateTooltip` that often, and bag buttons define it. | verified | SharedConstants.lua:145; GameTooltip.lua; ContainerFrame.lua | `wow_ui_grep TOOLTIP_UPDATE_TIME` |
+| Addon tooltip post-calls dispatch through a forbidden attribute-delegate frame with packed arguments. | verified | TooltipDataHandler.lua | `wow_ui_read_file` |
+| `CreateObjectPool` and friends are aliases for the secure pools; `CreateUnsecured*Pool` versions exist. | verified | Pools.lua:810–859 | `wow_ui_grep "CreateObjectPool = "` |
+| `DataProvider:Insert` sorts and signals a size change per call; `InsertTable` does it once. `CreateIndexRangeDataProvider` is virtual. | verified | DataProvider.lua; IndexRangeDataProvider.lua | `wow_ui_read_file` |
+| `CallbackRegistryMixin` dispatches through `secureexecuterange` and `securecallfunction`, with a forbidden attribute frame for inserts; dispatch order follows table iteration, not registration. | verified | CallbackRegistry.lua | `wow_ui_read_file` |
+| `C_AddOnProfiler` is always on; `MeasureCall` returns `elapsedMilliseconds`, `elapsedTicks`, `allocatedBytes`, `deallocatedBytes`. | verified | AddOnProfilerDocumentation.lua | `wow_api_search` |
+| Profiler time is charged to the addon that created the frame or timer; mouse scripts aren't profiled. | reported | warcraft.wiki.gg API_C_AddOnProfiler.GetAddOnMetric; MiliUI notes | |
+| Blizzard checks addon performance every 10 s out of combat and can offer to disable an addon. | verified | Blizzard_AddOnPerformance | `wow_ui_grep CheckForPerformanceMessage` |
+
+## Auction house
+
+| Fact | Status | Source | Re-check |
+|---|---|---|---|
+| `ReplicateItems`, `GetReplicateItemInfo` (18 returns; itemID 17th, hasAllInfo 18th), `REPLICATE_ITEM_LIST_UPDATE`, and the `AUCTION_HOUSE_THROTTLED_*` events exist on Forever. | verified | AuctionHouseDocumentation.lua | `wow_api_search` |
+| Blizzard's own Forever UI never calls `ReplicateItems`. | verified | grep | `wow_ui_grep ReplicateItems` |
+| A full scan returns about 85k–240k auctions on Forever. | reported | AuctionDB Scan.lua; AuctionDB #83 | |
+| `ReplicateItems` is throttled to once per 15 minutes; account-wide (wiki) or per client session (AuctionDB). | unverified (scope) | warcraft.wiki.gg; AuctionDB Scan.lua | |
+| About 20% of replicate rows lack a link at read time; commodity quantities run 8–20% low on Forever. | reported | AuctionDB Scan.lua comments | |
+| `SendSearchQuery` is limited to about 100 calls a minute. | verified | AuctionHouseDocumentation.lua | |
+
+## SavedVariables and data files
+
+| Fact | Status | Source | Re-check |
+|---|---|---|---|
+| A function, and so a SavedVariables file, fails to load past 262,143 unique constants ("constant table overflow"). | verified | Lua 5.1 source; reproduced; Meorawr in WoWUIBugs #241 | `luac -p -l` |
+| After such a failure, the next save overwrites the file and its `.bak`. | reported | AuctionDB #80, #83; WoWUIBugs #241 | |
+| A 60 KB binary string in SavedVariables came back empty on Forever; Auctionator stores CBOR there. | unverified (conflicting) | Wafhi3n wow-forever-api notes; Auctionator Variables/Main.lua | store printable text until settled |
+| `SAVED_VARIABLES_TOO_LARGE` exists on Forever. | verified | API index | `wow_api_event_search` |
+
+## Tools
+
+| Fact | Status | Source |
+|---|---|---|
+| `wow_lua_lint` reports FrameXML Lua globals (`CreateScrollBoxListLinearView`, `CreateIndexRangeDataProvider`, `CreateDataProvider`, `HandleModifiedItemClick`) as unknown, though they exist. | verified | lint run vs `wow_ui_grep` |
+| `wow_lua_lint`'s `onupdate-string-alloc` fires on every `SetScript("OnUpdate", ...)` line, including `SetScript("OnUpdate", nil)`. | verified | lint run |
+| The `wow` MCP server's UI source can lag the live client; its answers carry a sync-age warning. | verified | `wow_api_stats`, `wow_data_status` |
+
+## Adding a fact
+
+Add a row with the claim, its status, the source (URL, file and line, or how you reproduced it), and how to re-check it. If you checked it on a different date or client build than the one above, put that in the source. When a fact turns out wrong, fix it here and in any file that relied on it.
