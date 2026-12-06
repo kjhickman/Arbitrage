@@ -168,47 +168,57 @@ describe("OpportunityTable", function()
     assert.are.equal("Materials to buy per craft at Typical prices:", lines[#lines])
   end)
 
-  it("uses the native icon for the best skill-up chance and clears it on reused rows", function()
+  it("shows the current character's skill-up icon even when an alt has a better chance", function()
     setfenv(1, environment)
     local row = opportunityRows[1]
     local nameWidth = row.itemName.width
     local opportunity = harness.ns.Opportunities.Get().items[2]
-    opportunity.sources[1].skillUp = { points = 1, difficulty = "medium" }
-    opportunity.sources[2].skillUp = { points = 2, difficulty = "optimal" }
+    opportunity.sources[1].skillUp = { points = 2, difficulty = "optimal" }
+    opportunity.sources[2].skillUp = { points = 1, difficulty = "medium" }
     harness.ns.OpportunityPanel.Refresh()
 
     assert.is_true(row.skillUp:IsShown())
-    assert.are.equal("Professions-Icon-Skill-High", row.skillUp.atlas)
+    assert.are.equal("Professions-Icon-Skill-Medium", row.skillUp.atlas)
     assert.is_true(row.itemName.width < nameWidth)
     local lines = Hover(row)
-    assert.are.equal("Alt (Alchemy): Chance at +1 skill per craft", lines[3])
-    assert.are.equal("Main (Alchemy): +2 skill per craft", lines[4])
+    assert.are.equal("Alt (Alchemy): +2 skill per craft", lines[3])
+    assert.are.equal("Main (Alchemy): Chance at +1 skill per craft", lines[4])
+
+    opportunity.sources[2].skillUp.difficulty = "easy"
+    harness.ns.OpportunityPanel.Refresh()
+    assert.are.equal("Professions-Icon-Skill-Low", row.skillUp.atlas)
 
     opportunity.sources[2].skillUp = nil
     harness.ns.OpportunityPanel.Refresh()
-    assert.is_true(row.skillUp:IsShown())
-    assert.are.equal("Professions-Icon-Skill-Medium", row.skillUp.atlas)
+    assert.is_false(row.skillUp:IsShown())
+    assert.are.equal(nameWidth, row.itemName.width)
+    assert.are.equal("Alt (Alchemy): +2 skill per craft", Hover(row)[3])
+  end)
 
-    opportunity.sources[1].skillUp.difficulty = "easy"
+  it("hides the current character's skill-up icon but keeps the hover details when icons are disabled", function()
+    setfenv(1, environment)
+    local row = opportunityRows[1]
+    local skillUp = { points = 2, difficulty = "optimal" }
+    harness.ns.Opportunities.Get().items[2].sources[2].skillUp = skillUp
     harness.ns.OpportunityPanel.Refresh()
-    assert.are.equal("Professions-Icon-Skill-Low", row.skillUp.atlas)
-    assert.are.equal("Alt (Alchemy): Low chance at +1 skill per craft", Hover(row)[3])
+    assert.is_true(row.skillUp:IsShown())
+    assert.are.equal("Professions-Icon-Skill-High", row.skillUp.atlas)
 
     ARBITRAGE_CONFIG.showOpportunitySkillUpIcons = false
     harness.ns.OpportunityPanel.Refresh()
     assert.is_false(row.skillUp:IsShown())
-    assert.are.equal(nameWidth, row.itemName.width)
-    lines = Hover(row)
-    assert.is_truthy(table.concat(lines, "\n"):find("Alt (Alchemy): Low chance at +1 skill per craft", 1, true))
+    assert.are.equal("Main (Alchemy): +2 skill per craft", Hover(row)[3])
+  end)
 
-    ARBITRAGE_CONFIG.showOpportunitySkillUpIcons = true
-    harness.ns.OpportunityPanel.Refresh()
-    assert.is_true(row.skillUp:IsShown())
-
-    opportunity.sources[1].skillUp = nil
-    harness.ns.OpportunityPanel.Refresh()
+  it("shows no skill-up icon when the current character is unknown", function()
+    setfenv(1, environment)
+    Open(function()
+      harness.ns.Realm.GetCharacterName = function() end
+      harness.ns.Opportunities.Get().items[2].sources[2].skillUp = { points = 2, difficulty = "optimal" }
+    end)
+    local row = opportunityRows[1]
     assert.is_false(row.skillUp:IsShown())
-    assert.are.equal(nameWidth, row.itemName.width)
+    assert.are.equal("Main (Alchemy): +2 skill per craft", Hover(row)[3])
   end)
 
   it("marks an unlearned craft with a lock and names who could learn it", function()

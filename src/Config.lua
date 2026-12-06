@@ -317,14 +317,11 @@ function ns.Config.RegisterOptionsPanel()
   )
 
   layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Opportunities"))
+  local skillUpIcons = ns.Terminology.opportunitySkillUpIcons
   local showSkillUpIcons =
-    RegisterSetting(category, "showOpportunitySkillUpIcons", Settings.VarType.Boolean, "Show Skill-Up Icons")
+    RegisterSetting(category, "showOpportunitySkillUpIcons", Settings.VarType.Boolean, skillUpIcons.label)
   showSkillUpIcons:SetValueChangedCallback(ns.OpportunityPanel.Refresh)
-  Settings.CreateCheckbox(
-    category,
-    showSkillUpIcons,
-    "Shows profession skill-up icons beside crafts in Opportunities. Skill-up details stay available on hover."
-  )
+  Settings.CreateCheckbox(category, showSkillUpIcons, skillUpIcons.definition)
 
   layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Scans"))
   Settings.CreateDropdown(

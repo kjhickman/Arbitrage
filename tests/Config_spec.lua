@@ -482,6 +482,8 @@ describe("Config", function()
       assert.are.equal("checkbox", control.kind)
       assert.is_true(control.setting.default)
       assert.is_true(ns.Config.Get("showOpportunitySkillUpIcons"))
+      assert.truthy(control.tooltip:find("character you're logged in as", 1, true))
+      assert.truthy(control.tooltip:find("every crafter's skill-ups", 1, true))
 
       control.setting:SetValue(false)
       ns.Config.Init()
