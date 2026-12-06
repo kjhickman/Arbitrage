@@ -93,7 +93,7 @@ ns.Config.MINIMUM_PROFIT_CHOICES =
 local MINIMUM_PROFIT_LABELS = { [0] = ns.Terminology.showAllCrafts, [1] = ns.Terminology.anyProfit }
 
 ns.Config.MINIMUM_ROI_CHOICES = { 0, 5, 10, 20, 50, 100, 200, 500 }
-ns.Config.MINIMUM_SALE_RATE_CHOICES = { 0, 1, 2, 5, 10, 20, 50 }
+ns.Config.MINIMUM_SALE_RATE_CHOICES = { 0, 50, 60, 70, 80, 90 }
 
 ---@type (""|ArbitrageSkillUpDifficulty)[]
 ns.Config.MINIMUM_SKILL_UP_CHOICES = { "", "easy", "medium", "optimal" }

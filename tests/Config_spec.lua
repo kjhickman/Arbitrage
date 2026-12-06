@@ -365,13 +365,13 @@ describe("Config", function()
 
   it("keeps valid filter presets and resets invalid presets even without sales data", function()
     setfenv(1, environment)
-    ARBITRAGE_CONFIG = { minimumRoi = 500, minimumSaleRate = 50, minimumSkillUp = "optimal" }
+    ARBITRAGE_CONFIG = { minimumRoi = 500, minimumSaleRate = 90, minimumSkillUp = "optimal" }
     ns.Config.Init()
     assert.are.equal(500, ns.Config.Get("minimumRoi"))
-    assert.are.equal(50, ARBITRAGE_CONFIG.minimumSaleRate)
+    assert.are.equal(90, ARBITRAGE_CONFIG.minimumSaleRate)
     assert.are.equal("optimal", ns.Config.Get("minimumSkillUp"))
 
-    ARBITRAGE_CONFIG = { minimumRoi = 7, minimumSaleRate = 7, minimumSkillUp = "gray" }
+    ARBITRAGE_CONFIG = { minimumRoi = 7, minimumSaleRate = 40, minimumSkillUp = "gray" }
     ns.Config.Init()
     assert.are.equal(0, ns.Config.Get("minimumRoi"))
     assert.are.equal(0, ARBITRAGE_CONFIG.minimumSaleRate)
@@ -380,7 +380,7 @@ describe("Config", function()
 
   it("ignores but preserves the saved minimum sale rate while sales data is unavailable", function()
     setfenv(1, environment)
-    ARBITRAGE_CONFIG = { minimumRoi = 20, minimumSaleRate = 10 }
+    ARBITRAGE_CONFIG = { minimumRoi = 20, minimumSaleRate = 60 }
     ns.Config.Init()
     assert.is_true(ns.Config.IsAvailable("minimumRoi"))
     assert.are.equal(20, ns.Config.Get("minimumRoi"))
@@ -389,11 +389,11 @@ describe("Config", function()
     assert.is_true(ns.Config.IsDefault("minimumSaleRate"))
 
     ns.Config.Reset("minimumSaleRate")
-    assert.are.equal(10, ARBITRAGE_CONFIG.minimumSaleRate)
+    assert.are.equal(60, ARBITRAGE_CONFIG.minimumSaleRate)
 
     hasSales = true
     assert.is_true(ns.Config.IsAvailable("minimumSaleRate"))
-    assert.are.equal(10, ns.Config.Get("minimumSaleRate"))
+    assert.are.equal(60, ns.Config.Get("minimumSaleRate"))
     assert.is_false(ns.Config.IsDefault("minimumSaleRate"))
 
     ns.Config.Reset("minimumSaleRate")
