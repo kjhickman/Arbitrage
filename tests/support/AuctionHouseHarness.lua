@@ -1401,7 +1401,7 @@ return function()
   -- What each item disenchants into, by item ID, at "typical" and "current" prices. Giving any item
   -- a value makes disenchanting available.
   local disenchantValues = {}
-  local handIns = {}
+  local handIns = { crate = {}, writ = {} }
   local fillRecipes = {}
   local handInPriceCalls = {}
 
@@ -1534,20 +1534,19 @@ return function()
     HandIns = {
       GetItemIDs = function(kind)
         local itemIDs = {}
-        for itemID, prices in pairs(handIns) do
-          if prices.kind == kind then
-            itemIDs[#itemIDs + 1] = itemID
-          end
+        for itemID in pairs(handIns[kind]) do
+          itemIDs[#itemIDs + 1] = itemID
         end
         table.sort(itemIDs)
         return itemIDs
       end,
       Price = function(itemID)
-        local prices = handIns[itemID]
-        if prices then
-          handInPriceCalls[prices.kind] = (handInPriceCalls[prices.kind] or 0) + 1
+        for kind, prices in pairs(handIns) do
+          if prices[itemID] then
+            handInPriceCalls[kind] = (handInPriceCalls[kind] or 0) + 1
+            return prices[itemID]
+          end
         end
-        return prices
       end,
       GetFillRecipe = function(itemID, recipeKey)
         local recipe = fillRecipes[recipeKey]

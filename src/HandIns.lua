@@ -6,7 +6,6 @@ ns.HandIns = {}
 
 ---@class ArbitrageHandIn
 ---@field itemID number
----@field kind ArbitrageHandInKind
 ---@field reward number
 ---@field coin number copper the crate pays or the writ's Coin Pouch pays on average
 ---@field questID number? the daily quest for a writ
@@ -23,7 +22,6 @@ ns.HandIns = {}
 ---@field reasons string[]
 
 ---@class ArbitrageHandInPrices
----@field kind ArbitrageHandInKind
 ---@field reward number
 ---@field coin number
 ---@field questID number?
@@ -73,7 +71,6 @@ local function CrateHandIn(itemID, crate)
   end
   return {
     itemID = itemID,
-    kind = "crate",
     reward = crate.favor,
     coin = crate.favor * COPPER_PER_FAVOR,
     fills = fills,
@@ -89,7 +86,6 @@ local function WritHandIn(itemID, writ)
   local fill, priced = Fill(itemID, "writ:" .. itemID, writ.itemID, writ.quantity)
   return {
     itemID = itemID,
-    kind = "writ",
     reward = writ.reputation,
     coin = assert(POUCH_COPPER_BY_REPUTATION[writ.reputation], "Writ tier needs a Coin Pouch average"),
     questID = writ.questID,
@@ -204,7 +200,6 @@ function ns.HandIns.Price(itemID)
   local typicalPlan, currentPlan = ns.Crafting.GetRecipeCosts(handIn.priced)
   local typical = ns.RollingMarketValue.Get({ tostring(itemID) })
   return {
-    kind = handIn.kind,
     reward = handIn.reward,
     coin = handIn.coin,
     questID = handIn.questID,

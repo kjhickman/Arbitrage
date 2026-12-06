@@ -21,14 +21,13 @@ ns.HandInPanel = {}
 ---@field buyAndFillPerReward ArbitrageTerm
 
 ---@class ArbitrageHandInView
----@field heading string
----@field hint string
+---@field title ArbitrageTerm
 ---@field namePrefix string
 ---@field minItemWidth number
 ---@field profileName string
 ---@field layoutKey ArbitrageColumnLayoutKey
 ---@field terms ArbitrageHandInTerms
----@field RewardLine fun(prices: ArbitrageHandInPrices): string
+---@field rewardFormat string
 
 ---@class ArbitrageHandInPanelEntry
 ---@field kind ArbitrageHandInKind
@@ -49,8 +48,7 @@ local DONE_WRIT_ALPHA = 0.4
 ---@type table<ArbitrageHandInKind, ArbitrageHandInView>
 local VIEWS = {
   crate = {
-    heading = Terminology.waylaidCrates.label,
-    hint = Terminology.waylaidCrates.definition,
+    title = Terminology.waylaidCrates,
     namePrefix = "Waylaid Crate: ",
     -- Room for Flowering Artisan Herbs, the longest crate name without its prefix.
     minItemWidth = 130,
@@ -63,16 +61,10 @@ local VIEWS = {
       fillPerReward = Terminology.currentFillPerFavor,
       buyAndFillPerReward = Terminology.currentBuyAndFillPerFavor,
     },
-    RewardLine = function(prices)
-      return ("Hand it in for %d Merchant's Favor and %s."):format(
-        prices.reward,
-        C_CurrencyInfo.GetCoinTextureString(prices.coin, 12)
-      )
-    end,
+    rewardFormat = "Hand it in for %d Merchant's Favor and %s.",
   },
   writ = {
-    heading = Terminology.craftsmansWrits.label,
-    hint = Terminology.craftsmansWrits.definition,
+    title = Terminology.craftsmansWrits,
     namePrefix = "Craftsman's Writ: ",
     -- Room for Limited Invulnerability Potion, the longest writ name without its prefix.
     minItemWidth = 170,
@@ -85,12 +77,7 @@ local VIEWS = {
       fillPerReward = Terminology.currentFillPerReputation,
       buyAndFillPerReward = Terminology.currentBuyAndFillPerReputation,
     },
-    RewardLine = function(prices)
-      return ("Hand it in for %d reputation and a Coin Pouch worth %s on average. Each writ counts once a day."):format(
-        prices.reward,
-        C_CurrencyInfo.GetCoinTextureString(prices.coin, 12)
-      )
-    end,
+    rewardFormat = "Hand it in for %d reputation and a Coin Pouch worth %s on average. Each writ counts once a day.",
   },
 }
 
@@ -275,14 +262,14 @@ local function AddTooltipLines(view, row)
   local prices = row.prices
   local Coins = C_CurrencyInfo.GetCoinTextureString
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(view.RewardLine(prices), 1, 1, 1, true)
+  GameTooltip:AddLine(view.rewardFormat:format(prices.reward, Coins(prices.coin, 12)), 1, 1, 1, true)
   if row.isDoneToday then
     GameTooltip:AddLine("You handed this in today. It counts again after the daily reset.", nil, nil, nil, true)
   end
 
   local price = FillPrice(prices)
   local plan, material = price.fill, price.material
-  if plan and material and row.fill then
+  if material then
     local basis = price == prices.current and Terminology.current.label or Terminology.typical.label
     local made = plan.leaves[material.itemID] == nil and ", made from these" or ""
     GameTooltip:AddLine(("Fill with %s%s at %s prices:"):format(row.fill, made, basis), nil, nil, nil, true)
@@ -317,9 +304,7 @@ local function ContextMenu(row, rootDescription)
   local atBuyout = row.prices.current.fill ~= nil
   rootDescription
     :CreateButton("Add to Shopping List", function()
-      if recipeKey then
-        ns.ShoppingList.AddCraft(row.itemID, recipeKey, 1, atBuyout)
-      end
+      ns.ShoppingList.AddCraft(row.itemID, recipeKey, 1, atBuyout)
     end)
     :SetEnabled(recipeKey ~= nil)
 end
@@ -361,6 +346,7 @@ local handlers = {
   QUEST_TURNED_IN = QueueRedraw,
 }
 
+-- Both tabs use the same table so prices and the Shopping List work the same way.
 ---@param panel Frame
 ---@param controlsParent Frame
 ---@param kind ArbitrageHandInKind
@@ -369,7 +355,7 @@ function ns.HandInPanel.Create(panel, controlsParent, kind)
   -- Centered on the control row, clear of the portrait.
   local heading = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   heading:SetPoint("LEFT", controlsParent, "TOPLEFT", 66, -49)
-  heading:SetText(view.heading)
+  heading:SetText(view.title.label)
 
   -- Spans the table, from the item column to the scroll bar.
   local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -377,7 +363,7 @@ function ns.HandInPanel.Create(panel, controlsParent, kind)
   hint:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -27, -6)
   hint:SetJustifyH("LEFT")
   hint:SetWordWrap(false)
-  hint:SetText(view.hint)
+  hint:SetText(view.title.definition)
 
   local itemTable = ns.ItemTable.Create(panel, {
     itemLabel = "Item",

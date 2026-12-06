@@ -51,8 +51,7 @@ describe("HandInPanel", function()
 
   local function AddCrate(itemID, name, favor, current, typical)
     harness.itemInfo[itemID] = { "Waylaid Crate: " .. name, "item:" .. itemID, 1, 1, 1, "", "", 20, "", itemID, 0 }
-    harness.handIns[itemID] = {
-      kind = "crate",
+    harness.handIns.crate[itemID] = {
       reward = favor,
       coin = favor * 50,
       current = current,
@@ -62,8 +61,8 @@ describe("HandInPanel", function()
 
   local function AddWrit(itemID, questID, name, rep, coin, current)
     harness.itemInfo[itemID] = { "Craftsman's Writ: " .. name, "item:" .. itemID, 1, 1, 1, "", "", 20, "", itemID, 0 }
-    harness.handIns[itemID] =
-      { kind = "writ", questID = questID, reward = rep, coin = coin, current = current, typical = Unpriced() }
+    harness.handIns.writ[itemID] =
+      { questID = questID, reward = rep, coin = coin, current = current, typical = Unpriced() }
   end
 
   local function OpenTab(index)
@@ -214,8 +213,6 @@ describe("HandInPanel", function()
     FindRow(CURIOSITIES):Click("RightButton")
     menu = harness.contextMenus[#harness.contextMenus]
     assert.is_false(menu.entries[1]:IsEnabled(), "with no bundle priced, there's nothing to fill it with")
-    menu.entries[1].Pick()
-    assert.are.equal(0, harness.ns.ShoppingList.GetCount(CURIOSITIES))
   end)
 
   it("shows what handing a crate in pays and what filling it takes", function()

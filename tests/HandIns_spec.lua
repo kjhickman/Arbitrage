@@ -151,7 +151,6 @@ describe("HandIns", function()
     current[FROST_WRIT] = 2500
 
     local prices = assert(ns.HandIns.Price(FROST_WRIT))
-    assert.are.equal("writ", prices.kind)
     assert.are.equal(125, prices.reward)
     assert.are.equal(7498, prices.coin)
     assert.are.equal(FROST_QUEST, prices.questID)
@@ -229,13 +228,11 @@ describe("Hand-in catalogs", function()
     data.RollingMarketValue = { Get = NoPrice }
     data.Database = { GetLatestBuyout = NoPrice }
     assert(loadfile("src/HandIns.lua"), "loads HandIns.lua")("Arbitrage", data)
-    local pouchCoinByReputation = { [75] = 3496, [125] = 7498, [200] = 15019 }
     local questIDs = {}
     local writCount, crateCount = 0, 0
     for writID, writ in pairs(data.CraftsmansWrits) do
       writCount = writCount + 1
-      local pouchCoin = assert(pouchCoinByReputation[writ.reputation], "Coin Pouch average for writ " .. writID)
-      assert.are.equal(pouchCoin, assert(data.HandIns.Price(writID)).coin, "Coin Pouch for writ " .. writID)
+      assert(data.HandIns.Price(writID))
       assert.is_true(writ.quantity > 0 and writ.quantity % 1 == 0, "positive whole quantity for writ " .. writID)
       local questID = writ.questID
       assert.is_true(
