@@ -36,8 +36,14 @@ ns.OpportunityPanel = {}
 ---@field value string|number
 ---@field label string
 
+---@class ArbitrageOpportunityFilter
+---@field key ArbitrageOpportunityFilterKey
+---@field label string the menu entry and its tooltip title
+---@field tooltip string
+---@field choices (fun(): ArbitrageFilterChoice[])? nil for a checkbox that flips a boolean away from its default
+---@field describe fun(value: boolean|number|string): string the summary for a non-default value
+
 local MARKET_VALUE_WINDOW_SECONDS = 14 * 24 * 60 * 60
-local MINIMUM_PROFIT_LABELS = { [0] = "Show all crafts", [1] = "Any profit" }
 local AWAY_SCAN_TOOLTIP = "Open the Auction House to run a scan."
 local NEUTRAL_SCAN_TOOLTIP = "Arbitrage only scans your faction's Auction House."
 local NEUTRAL_NOTICE = "Arbitrage only works with your faction's Auction House.\n\n"
@@ -76,32 +82,11 @@ local SCAN_DESCRIPTIONS = {
   ),
 }
 local HIDE_UNCERTAIN_LABEL = "Hide uncertain opportunities"
--- Each minimum's filter key, in menu order, and the price it judges profit at.
----@type { key: ArbitrageOpportunityFilterKey, price: ArbitrageTerm, profit: ArbitrageTerm }[]
-local MINIMUM_PROFIT_FILTERS = {
-  { key = "minimumCurrentProfit", price = ns.Terminology.current, profit = ns.Terminology.currentProfit },
-  { key = "minimumTypicalProfit", price = ns.Terminology.typical, profit = ns.Terminology.typicalProfit },
-}
----@type table<string, string>
-local RECIPE_FILTER_DESCRIPTIONS = { all = "Including unlearned recipes", unlearned = "Unlearned recipes only" }
----@type table<string, string>
-local SALE_FILTER_DESCRIPTIONS =
-  { auction = "Sell to Auction House", vendor = "Sell to vendor", disenchant = "Disenchant" }
 ---@type string[]
 local GLOSSARY = {
   ns.Terminology.typical.label .. ": " .. ns.Terminology.typical.definition,
   ns.Terminology.current.label .. ": " .. ns.Terminology.current.definition,
   "Profits are per item.",
-}
----@type ArbitrageOpportunityFilterKey[]
-local FILTER_KEYS = {
-  "minimumCurrentProfit",
-  "minimumTypicalProfit",
-  "opportunityRecipes",
-  "showUncertainOpportunities",
-  "opportunityProfession",
-  "opportunityCrafter",
-  "opportunitySaleMethod",
 }
 
 local SHOPPING_TAB_LABEL = "Shopping List"
@@ -172,65 +157,6 @@ local function SetFilter(key, value)
   ns.OpportunityPanel.Refresh()
 end
 
----@return boolean
-local function AreFiltersDefault()
-  for _, key in ipairs(FILTER_KEYS) do
-    if not ns.Config.IsDefault(key) then
-      return false
-    end
-  end
-  return true
-end
-
-local function ResetFiltersToDefault()
-  for _, key in ipairs(FILTER_KEYS) do
-    ns.Config.Reset(key)
-  end
-  ns.OpportunityPanel.Refresh()
-end
-
--- The filters that differ from their defaults as one line, or nil when none do. A crafter later
--- forgotten or a profession unlearned drops out of the menu but stays saved, so values are named
--- as saved rather than looked up in the menu's choices.
----@return string?
-local function DescribeFilters()
-  local parts = {}
-  for _, filter in ipairs(MINIMUM_PROFIT_FILTERS) do
-    local minimum = ns.Config.Get(filter.key)
-    if minimum == 1 then
-      parts[#parts + 1] = "Any profit (" .. filter.price.label .. ")"
-    elseif minimum > 0 then
-      parts[#parts + 1] = ("Minimum profit (%s) %s"):format(
-        filter.price.label,
-        C_CurrencyInfo.GetCoinTextureString(minimum, 10)
-      )
-    end
-  end
-  local recipes = RECIPE_FILTER_DESCRIPTIONS[ns.Config.Get("opportunityRecipes")]
-  if recipes then
-    parts[#parts + 1] = recipes
-  end
-  local profession = ns.Config.Get("opportunityProfession")
-  if profession ~= "" then
-    parts[#parts + 1] = profession
-  end
-  local crafter = ns.Config.Get("opportunityCrafter")
-  if crafter == ns.Config.CURRENT_CHARACTER then
-    local currentName = ns.Realm.GetCharacterName()
-    parts[#parts + 1] = "Crafted by current character" .. (currentName and " (" .. currentName .. ")" or "")
-  elseif crafter ~= "" then
-    parts[#parts + 1] = "Crafted by " .. crafter
-  end
-  local saleMethod = SALE_FILTER_DESCRIPTIONS[ns.Config.Get("opportunitySaleMethod")]
-  if saleMethod then
-    parts[#parts + 1] = saleMethod
-  end
-  if not ns.Config.Get("showUncertainOpportunities") then
-    parts[#parts + 1] = HIDE_UNCERTAIN_LABEL
-  end
-  return #parts > 0 and table.concat(parts, " · ") or nil
-end
-
 ---@param menu table a menu element description
 ---@param key ArbitrageOpportunityFilterKey
 ---@param choices ArbitrageFilterChoice[]
@@ -255,6 +181,228 @@ local function NameChoices(allLabel, names)
     choices[#choices + 1] = { value = name, label = name }
   end
   return choices
+end
+
+local Terminology = ns.Terminology
+
+---@param values (number|string)[]
+---@param label fun(value: number|string): string
+---@return fun(): ArbitrageFilterChoice[]
+local function PresetChoices(values, label)
+  return function()
+    local choices = {}
+    for index, value in ipairs(values) do
+      choices[index] = { value = value, label = index == 1 and Terminology.showAllCrafts or label(value) }
+    end
+    return choices
+  end
+end
+
+---@param copper number
+---@return string
+local function DescribeCoin(copper)
+  return C_CurrencyInfo.GetCoinTextureString(copper, 10)
+end
+
+local ProfitChoices = PresetChoices(ns.Config.MINIMUM_PROFIT_CHOICES, function(copper)
+  return copper == 1 and Terminology.anyProfit or DescribeCoin(copper)
+end)
+
+---@param key ArbitrageOpportunityFilterKey
+---@param price ArbitrageTerm
+---@param profit ArbitrageTerm
+---@return ArbitrageOpportunityFilter
+local function MinimumProfitFilter(key, price, profit)
+  local label = "Minimum profit (" .. price.label .. ")"
+  return {
+    key = key,
+    label = label,
+    tooltip = ("Hides crafts whose %s is less than this per item. %s doesn't check it."):format(
+      profit.label,
+      Terminology.showAllCrafts
+    ),
+    choices = ProfitChoices,
+    describe = function(copper)
+      if copper == 1 then
+        return Terminology.anyProfit .. " (" .. price.label .. ")"
+      end
+      return label .. " " .. DescribeCoin(copper)
+    end,
+  }
+end
+
+---@param percent number
+---@return string
+local function FormatRoiPercent(percent)
+  return "+" .. percent .. "%"
+end
+
+---@param percent number
+---@return string
+local function FormatSalePercent(percent)
+  return percent .. "%"
+end
+
+---@type ArbitrageOpportunityFilter[]
+local FILTERS = {
+  MinimumProfitFilter("minimumCurrentProfit", Terminology.current, Terminology.currentProfit),
+  MinimumProfitFilter("minimumTypicalProfit", Terminology.typical, Terminology.typicalProfit),
+  {
+    key = "minimumRoi",
+    label = Terminology.minimumRoi.label,
+    tooltip = Terminology.minimumRoi.definition,
+    choices = PresetChoices(ns.Config.MINIMUM_ROI_CHOICES, FormatRoiPercent),
+    describe = function(percent)
+      return Terminology.minimumRoi.label .. " " .. FormatRoiPercent(percent)
+    end,
+  },
+  {
+    key = "minimumSaleRate",
+    label = Terminology.minimumSaleRate.label,
+    tooltip = Terminology.minimumSaleRate.definition,
+    choices = PresetChoices(ns.Config.MINIMUM_SALE_RATE_CHOICES, FormatSalePercent),
+    describe = function(percent)
+      return Terminology.minimumSaleRate.label .. " " .. FormatSalePercent(percent)
+    end,
+  },
+  {
+    key = "opportunityRecipes",
+    label = "Recipes",
+    tooltip = "Known recipes are ones a character has learned. Unlearned recipes are ones a character's profession window lists that no character has learned yet, shown only when their item has an Auction House price, since some can't be learned at all.",
+    choices = function()
+      return {
+        { value = "known", label = "Known" },
+        { value = "unlearned", label = "Unlearned (Experimental)" },
+        { value = "all", label = "All" },
+      }
+    end,
+    describe = function(value)
+      return value == "all" and "Including unlearned recipes" or "Unlearned recipes only"
+    end,
+  },
+  {
+    key = "opportunityProfession",
+    label = "Profession",
+    tooltip = "Shows crafts your characters make with this profession.",
+    choices = function()
+      return NameChoices("All professions", ns.RecipeBook.GetProfessionNames())
+    end,
+    describe = function(profession)
+      return profession
+    end,
+  },
+  {
+    key = "opportunityCrafter",
+    label = "Crafter",
+    tooltip = "Shows crafts this character knows, or for unlearned recipes, could learn. Current character follows whoever you are logged in as.",
+    choices = function()
+      local choices = NameChoices("All characters", ns.RecipeBook.GetCharacterNames())
+      local currentName = ns.Realm.GetCharacterName()
+      table.insert(choices, 2, {
+        value = ns.Config.CURRENT_CHARACTER,
+        label = currentName and ("Current character (" .. currentName .. ")") or "Current character",
+      })
+      return choices
+    end,
+    describe = function(crafter)
+      if crafter == ns.Config.CURRENT_CHARACTER then
+        local currentName = ns.Realm.GetCharacterName()
+        return "Crafted by current character" .. (currentName and " (" .. currentName .. ")" or "")
+      end
+      return "Crafted by " .. crafter
+    end,
+  },
+  {
+    key = "minimumSkillUp",
+    label = Terminology.skillUp.label,
+    tooltip = Terminology.skillUp.definition,
+    choices = PresetChoices(ns.Config.MINIMUM_SKILL_UP_CHOICES, function(difficulty)
+      return Terminology.skillUpChoices[difficulty].choice
+    end),
+    describe = function(difficulty)
+      return Terminology.skillUpChoices[difficulty].summary
+    end,
+  },
+  {
+    key = "opportunitySaleMethod",
+    label = "Sell to",
+    tooltip = "Filters crafts by whether they earn more at the Auction House, from a vendor, or disenchanted for materials to sell, which needs Disenchant Buddy and an enchanter. Each craft is tagged AH, Vendor, or DE beside its name.",
+    choices = function()
+      local choices = {
+        { value = "", label = "Any" },
+        { value = "auction", label = "Auction House" },
+        { value = "vendor", label = "Vendor" },
+      }
+      if ns.Disenchant.IsAvailable() or ns.Config.Get("opportunitySaleMethod") == "disenchant" then
+        choices[#choices + 1] = { value = "disenchant", label = "Disenchant" }
+      end
+      return choices
+    end,
+    describe = function(method)
+      if method == "disenchant" then
+        return "Disenchant"
+      elseif method == "vendor" then
+        return "Sell to vendor"
+      end
+      return "Sell to Auction House"
+    end,
+  },
+  {
+    key = "showUncertainOpportunities",
+    label = HIDE_UNCERTAIN_LABEL,
+    tooltip = ("Hides crafts listed only for an uncertain profit, such as a %s with fewer than 3 days of scans, or a disenchant with an unpriced material. An uncertain profit doesn't meet its minimum."):format(
+      Terminology.typicalProfit.label
+    ),
+    describe = function()
+      return HIDE_UNCERTAIN_LABEL
+    end,
+  },
+}
+
+---@return boolean
+local function AreFiltersDefault()
+  for _, filter in ipairs(FILTERS) do
+    if not ns.Config.IsDefault(filter.key) then
+      return false
+    end
+  end
+  return true
+end
+
+local function ResetFiltersToDefault()
+  for _, filter in ipairs(FILTERS) do
+    ns.Config.Reset(filter.key)
+  end
+  ns.OpportunityPanel.Refresh()
+end
+
+---@return string?
+local function DescribeFilters()
+  local parts = {}
+  for _, filter in ipairs(FILTERS) do
+    if not ns.Config.IsDefault(filter.key) then
+      parts[#parts + 1] = filter.describe(ns.Config.Get(filter.key))
+    end
+  end
+  return #parts > 0 and table.concat(parts, " · ") or nil
+end
+
+---@param rootDescription table
+---@param filter ArbitrageOpportunityFilter
+local function AddFilter(rootDescription, filter)
+  if filter.choices then
+    local submenu = rootDescription:CreateButton(filter.label)
+    submenu:SetTitleAndTextTooltip(filter.label, filter.tooltip)
+    AddChoices(submenu, filter.key, filter.choices())
+  else
+    rootDescription
+      :CreateCheckbox(filter.label, function()
+        return not ns.Config.IsDefault(filter.key)
+      end, function()
+        SetFilter(filter.key, not ns.Config.Get(filter.key))
+      end)
+      :SetTitleAndTextTooltip(filter.label, filter.tooltip)
+  end
 end
 
 ---@param opportunity ArbitrageCraftOpportunity
@@ -617,83 +765,11 @@ function ns.OpportunityPanel.Create(panel, controlsParent, showScanButtons)
   filterDropdown:SetDefaultCallback(ResetFiltersToDefault)
   filterDropdown:SetupMenu(function(_, rootDescription)
     rootDescription:SetTag("MENU_ARBITRAGE_OPPORTUNITIES_FILTER")
-    local profitChoices = {}
-    for _, copper in ipairs(ns.Config.MINIMUM_PROFIT_CHOICES) do
-      local label = MINIMUM_PROFIT_LABELS[copper] or C_CurrencyInfo.GetCoinTextureString(copper, 10)
-      profitChoices[#profitChoices + 1] = { value = copper, label = label }
+    for _, filter in ipairs(FILTERS) do
+      if ns.Config.IsAvailable(filter.key) then
+        AddFilter(rootDescription, filter)
+      end
     end
-    for _, filter in ipairs(MINIMUM_PROFIT_FILTERS) do
-      local label = "Minimum profit (" .. filter.price.label .. ")"
-      local profitMenu = rootDescription:CreateButton(label)
-      profitMenu:SetTitleAndTextTooltip(
-        label,
-        ("Hides crafts whose %s is less than this per item. Show all crafts doesn't check it."):format(
-          filter.profit.label
-        )
-      )
-      AddChoices(profitMenu, filter.key, profitChoices)
-    end
-
-    local recipesMenu = rootDescription:CreateButton("Recipes")
-    recipesMenu:SetTitleAndTextTooltip(
-      "Recipes",
-      "Known recipes are ones a character has learned. Unlearned recipes are ones a character's profession window lists that no character has learned yet, shown only when their item has an Auction House price, since some can't be learned at all."
-    )
-    AddChoices(recipesMenu, "opportunityRecipes", {
-      { value = "known", label = "Known" },
-      { value = "unlearned", label = "Unlearned (Experimental)" },
-      { value = "all", label = "All" },
-    })
-
-    local professionMenu = rootDescription:CreateButton("Profession")
-    professionMenu:SetTitleAndTextTooltip("Profession", "Shows crafts your characters make with this profession.")
-    AddChoices(
-      professionMenu,
-      "opportunityProfession",
-      NameChoices("All professions", ns.RecipeBook.GetProfessionNames())
-    )
-
-    local crafterMenu = rootDescription:CreateButton("Crafter")
-    crafterMenu:SetTitleAndTextTooltip(
-      "Crafter",
-      "Shows crafts this character knows, or for unlearned recipes, could learn. Current character follows whoever you are logged in as."
-    )
-    local crafterChoices = NameChoices("All characters", ns.RecipeBook.GetCharacterNames())
-    local currentName = ns.Realm.GetCharacterName()
-    table.insert(crafterChoices, 2, {
-      value = ns.Config.CURRENT_CHARACTER,
-      label = currentName and ("Current character (" .. currentName .. ")") or "Current character",
-    })
-    AddChoices(crafterMenu, "opportunityCrafter", crafterChoices)
-
-    local saleMenu = rootDescription:CreateButton("Sell to")
-    saleMenu:SetTitleAndTextTooltip(
-      "Sell to",
-      "Filters crafts by whether they earn more at the Auction House, from a vendor, or disenchanted for materials to sell, which needs Disenchant Buddy and an enchanter. Each craft is tagged AH, Vendor, or DE beside its name."
-    )
-    local saleChoices = {
-      { value = "", label = "Any" },
-      { value = "auction", label = "Auction House" },
-      { value = "vendor", label = "Vendor" },
-    }
-    -- Kept while chosen, even once disenchanting isn't available, so it can be changed back.
-    if ns.Disenchant.IsAvailable() or ns.Config.Get("opportunitySaleMethod") == "disenchant" then
-      saleChoices[#saleChoices + 1] = { value = "disenchant", label = "Disenchant" }
-    end
-    AddChoices(saleMenu, "opportunitySaleMethod", saleChoices)
-
-    rootDescription
-      :CreateCheckbox(HIDE_UNCERTAIN_LABEL, function()
-        return not ns.Config.Get("showUncertainOpportunities")
-      end, function()
-        SetFilter("showUncertainOpportunities", not ns.Config.Get("showUncertainOpportunities"))
-      end)
-      :SetTitleAndTextTooltip(
-        HIDE_UNCERTAIN_LABEL,
-        ("Hides crafts listed only for an uncertain profit, such as a %s with fewer than 3 days of scans, or a disenchant with an unpriced material. An uncertain profit doesn't meet its minimum."):format(
-          ns.Terminology.typicalProfit.label
-        )
-      )
   end)
   filterDropdown:ValidateResetState()
 

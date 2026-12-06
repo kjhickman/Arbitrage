@@ -38,6 +38,7 @@
 - Add a Writs tab to the `/arb` window that ranks every Craftsman's Writ by what each reputation costs at Current prices, cheapest first. **Fill / Rep** is for a writ you already have, and **Buy + Fill / Rep** includes buying the writ. Both subtract the Coin Pouch's average payout: about 35s for a Journeyman writ, 75s for an Expert one, and 1g 50s for an Artisan one. **Fill With** shows what the writ asks for, made rather than bought when a recipe your characters know makes it for less. Writs you've handed in today show greyed out.
 - Right-click a writ in the Writs tab to add filling it to the Shopping List. The list counts the writ, with any in your bags first, and what filling it takes, made or bought like any other material.
 - Opportunities shows skill-up icons only for the character you're logged in as. Hover over a craft to see every crafter's skill-ups.
+- The Opportunities Filter menu adds **Minimum ROI**, **Minimum sale rate**, and **Skill-up**. Minimum ROI checks Typical and Current separately. Minimum sale rate applies only to Auction House sales, and stays hidden and ignored without sales data from Arbitrage Companion. Reset leaves the saved minimum sale rate alone while sales data is unavailable. With Skill-up active, **Crafted by** lists only crafters who can gain skill at the chosen difficulty.
 
 ### Companion
 
