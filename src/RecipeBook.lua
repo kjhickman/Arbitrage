@@ -14,6 +14,9 @@ ns.RecipeBook = {}
 
 ---@alias ArbitrageSkillUpDifficulty "optimal"|"medium"|"easy" orange, yellow, and green in the recipe list
 
+---@type table<ArbitrageSkillUpDifficulty, number>
+ns.RecipeBook.SKILL_UP_RANKS = { easy = 1, medium = 2, optimal = 3 }
+
 ---@class ArbitrageRecipeSkillUp
 ---@field points number per craft at the last profession capture
 ---@field difficulty ArbitrageSkillUpDifficulty

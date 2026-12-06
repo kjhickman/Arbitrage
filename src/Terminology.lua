@@ -84,6 +84,50 @@ ns.Terminology.currentRoi = {
 }
 
 ---@type ArbitrageTerm
+ns.Terminology.saleRate = {
+  label = "Sale Rate",
+  definition = "Share of this item's auctions that sell across your region, from TradeSkillMaster through Arbitrage Companion.",
+}
+
+---@type ArbitrageTerm
+ns.Terminology.minimumRoi = {
+  label = "Minimum ROI",
+  definition = ("Requires profit to reach this share of the craft cost. The filter checks %s and %s separately and grays out any side that falls short."):format(
+    ns.Terminology.typicalRoi.label,
+    ns.Terminology.currentRoi.label
+  ),
+}
+
+---@type ArbitrageTerm
+ns.Terminology.minimumSaleRate = {
+  label = "Minimum sale rate",
+  definition = ns.Terminology.saleRate.definition
+    .. " Hides Auction House crafts with a lower or missing Sale Rate. Vendor and disenchant sales are unaffected.",
+}
+
+---@type ArbitrageTerm
+ns.Terminology.skillUp = {
+  label = "Skill-up",
+  definition = "Shows crafts that can raise a crafter's profession skill, based on the recipe's color when they last opened their profession window. The crafter must also match the Profession and Crafter filters. Unlearned recipes give no skill-ups.",
+}
+
+---@type table<ArbitrageSkillUpDifficulty, { choice: string, summary: string }>
+ns.Terminology.skillUpChoices = {
+  easy = { choice = "Any skill-up", summary = "Any skill-up" },
+  medium = { choice = "Yellow or orange", summary = "Yellow or orange skill-up" },
+  optimal = { choice = "Orange only", summary = "Orange skill-up" },
+}
+
+---@type ArbitrageTerm
+ns.Terminology.opportunitySkillUpIcons = {
+  label = "Show Skill-Up Icons",
+  definition = "Shows skill-up icons for the character you're logged in as. Hover over a craft to see every crafter's skill-ups.",
+}
+
+ns.Terminology.showAllCrafts = "Show all crafts"
+ns.Terminology.anyProfit = "Any profit"
+
+---@type ArbitrageTerm
 ns.Terminology.crateFavor = {
   label = "Favor",
   definition = "The Merchant's Favor handing in the filled crate pays. It also pays 50 copper for each Favor.",
