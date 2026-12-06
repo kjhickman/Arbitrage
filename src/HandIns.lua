@@ -2,7 +2,7 @@ local _, ns = ...
 
 ns.HandIns = {}
 
----@alias ArbitrageHandInKind "crate"
+---@alias ArbitrageHandInKind "crate"|"writ"
 
 ---@class ArbitrageHandIn
 ---@field itemID number
@@ -75,6 +75,22 @@ local function CrateHandIn(itemID, crate)
   }
 end
 
+-- Leave out the Coin Pouch because its payout varies.
+---@param itemID number
+---@param writ ArbitrageCraftsmansWrit
+---@return ArbitrageHandIn
+local function WritHandIn(itemID, writ)
+  local fill, priced = Fill(itemID, "writ:" .. itemID, writ.itemID, writ.quantity)
+  return {
+    itemID = itemID,
+    kind = "writ",
+    reward = writ.reputation,
+    coin = 0,
+    fills = { fill },
+    priced = { priced },
+  }
+end
+
 -- Build on first use so logging in needn't build recipes for the hand-in tabs.
 ---@return table<number, ArbitrageHandIn>
 local function Build()
@@ -82,13 +98,24 @@ local function Build()
     return byItemID
   end
 
-  local handIns, crateIDs = {}, {}
-  for itemID, crate in pairs(ns.WaylaidCrates) do
-    handIns[itemID] = CrateHandIn(itemID, crate)
-    crateIDs[#crateIDs + 1] = itemID
+  local handIns = {}
+  -- One index for the Shopping List, which can hold either kind, and each kind's IDs for its tab.
+  ---@generic Entry
+  ---@param catalog table<number, Entry>
+  ---@param Adapt fun(itemID: number, entry: Entry): ArbitrageHandIn
+  ---@return number[]
+  local function Index(catalog, Adapt)
+    local ids = {}
+    for itemID, data in pairs(catalog) do
+      handIns[itemID] = Adapt(itemID, data)
+      ids[#ids + 1] = itemID
+    end
+    table.sort(ids)
+    return ids
   end
-  table.sort(crateIDs)
-  byItemID, itemIDsByKind.crate = handIns, crateIDs
+  itemIDsByKind.crate = Index(ns.WaylaidCrates, CrateHandIn)
+  itemIDsByKind.writ = Index(ns.CraftsmansWrits, WritHandIn)
+  byItemID = handIns
   return handIns
 end
 
@@ -122,7 +149,8 @@ local function FindFill(handIn, recipeKey)
   end
 end
 
--- A crate can pay more in coin than its bundle costs, so its cost per Favor can go below zero.
+-- One basis's costs for each Favor or reputation, less the coin, so a crate whose coin pays for its
+-- whole bundle goes below zero.
 ---@param handIn ArbitrageHandIn
 ---@param plan ArbitrageCraftingCostResult?
 ---@param containerPrice number?

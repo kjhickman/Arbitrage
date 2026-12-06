@@ -362,6 +362,16 @@ local function RunOnce(options)
     ns.Window.Toggle()
   end)
 
+  Scenario("Writs tab", { "Writs", "Writs Table" }, function()
+    ns.Window.Toggle()
+    local tab = _G.ArbitrageWindowTab5
+    tab:GetScript("OnClick")(tab)
+    client.Settle()
+    local run = ns.Profile.GetRun("Writs")
+    assert(run and run.finished and run.size == #ns.HandIns.GetItemIDs("writ"), "prices every writ")
+    ns.Window.Toggle()
+  end)
+
   -- A scan or a vendor visit changes prices while the window is closed, as it does in play.
   Scenario("Prices change while closed", {}, function()
     ns.DatabaseIndex.Invalidate()

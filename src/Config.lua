@@ -29,6 +29,7 @@ ns.Config = {}
 ---@field opportunityColumns table ArbitrageSavedColumnLayout for both Opportunities tables, whose shape ItemTable checks
 ---@field databaseColumns table ArbitrageSavedColumnLayout for the Database table
 ---@field crateColumns table ArbitrageSavedColumnLayout for the Crates table
+---@field writColumns table ArbitrageSavedColumnLayout for the Writs table
 ---@field showMinimapButton boolean
 ---@field minimapButton table LibDBIcon's saved state for the minimap button, such as its position
 ---@field scanWorkBudget number milliseconds a scan, or reading the Database tab's prices, may work each frame
@@ -69,6 +70,7 @@ local defaults = {
   opportunityColumns = {},
   databaseColumns = {},
   crateColumns = {},
+  writColumns = {},
   showMinimapButton = false,
   scanWorkBudget = 10,
   rechooseOnRefresh = true,
@@ -175,7 +177,7 @@ end
 
 ---@alias ArbitrageOpportunityFilterKey "minimumCurrentProfit"|"minimumTypicalProfit"|"showUncertainOpportunities"|"opportunityProfession"|"opportunityCrafter"|"opportunitySaleMethod"|"opportunityRecipes"
 
----@alias ArbitrageColumnLayoutKey "opportunityColumns"|"databaseColumns"|"crateColumns"
+---@alias ArbitrageColumnLayoutKey "opportunityColumns"|"databaseColumns"|"crateColumns"|"writColumns"
 
 ---@param key ArbitrageOpportunityFilterKey|ArbitrageColumnLayoutKey|"databaseFilters"|"rechooseOnRefresh"|"hideFinishedMaterials"
 ---@param value boolean|number|string|table

@@ -2,6 +2,8 @@ local _, ns = ...
 
 ns.HandInPanel = {}
 
+-- A crate or writ as its table shows it, with its costs in whole copper for each Favor or
+-- reputation.
 ---@class ArbitrageHandInRow : ArbitrageItemTableItem
 ---@field prices ArbitrageHandInPrices
 ---@field reward number
@@ -38,6 +40,8 @@ local FormatMoney = ns.ItemTable.FormatMoney
 local FormatQuantity = ns.ItemTable.FormatQuantity
 local Terminology = ns.Terminology
 
+-- What each tab says. Every crate's or writ's name starts with its prefix, which the table leaves
+-- out to make room.
 ---@type table<ArbitrageHandInKind, ArbitrageHandInView>
 local VIEWS = {
   crate = {
@@ -60,6 +64,25 @@ local VIEWS = {
         prices.reward,
         C_CurrencyInfo.GetCoinTextureString(prices.coin, 12)
       )
+    end,
+  },
+  writ = {
+    heading = Terminology.craftsmansWrits.label,
+    hint = Terminology.craftsmansWrits.definition,
+    namePrefix = "Craftsman's Writ: ",
+    -- Room for Limited Invulnerability Potion, the longest writ name without its prefix.
+    minItemWidth = 170,
+    profileName = "Writs",
+    layoutKey = "writColumns",
+    terms = {
+      reward = Terminology.writReputation,
+      fill = Terminology.writRequest,
+      container = Terminology.writPrice,
+      fillPerReward = Terminology.currentFillPerReputation,
+      buyAndFillPerReward = Terminology.currentBuyAndFillPerReputation,
+    },
+    RewardLine = function(prices)
+      return ("Hand it in for %d reputation and a Coin Pouch. Each writ counts once a day."):format(prices.reward)
     end,
   },
 }
@@ -86,7 +109,7 @@ local function ItemName(itemID)
   return "Item #" .. itemID
 end
 
--- A crate's cost can go below zero when its coin pays for the whole bundle.
+-- A cost for each Favor or reputation, below zero when a crate's coin pays for the whole bundle.
 ---@param value number?
 ---@return string?
 local function PerReward(value)
@@ -105,6 +128,7 @@ local function Round(value)
   return value and math.floor(value + 0.5)
 end
 
+-- Costs sort cheapest first, so the best crates and writs lead.
 ---@param terms ArbitrageHandInTerms
 ---@return ArbitrageItemTableColumn[]
 local function Columns(terms)
@@ -162,7 +186,8 @@ local function Columns(terms)
   }
 end
 
--- Typical prices can still suggest what to fill when Current prices are missing.
+-- What the table and the shopping list fill with: the cheapest at Current prices, or at Typical
+-- prices when nothing that fills it is listed.
 ---@param prices ArbitrageHandInPrices
 ---@return ArbitrageHandInPrice
 local function FillPrice(prices)
@@ -202,7 +227,8 @@ local function Render(entry)
   entry.table.SetItems(rows, true)
 end
 
--- A hidden tab catches up when it shows.
+-- Prices every crate or writ again on whichever tab can be seen; a hidden tab prices them as it
+-- shows.
 function ns.HandInPanel.Refresh()
   for _, entry in pairs(entries) do
     if entry.panel:IsVisible() then
@@ -221,6 +247,7 @@ local function PopulateRow(prefix, row, itemName)
   row.itemName:SetText(itemName)
 end
 
+-- What handing it in pays, then what filling it takes, bought or made.
 ---@param view ArbitrageHandInView
 ---@param row ArbitrageHandInRow
 local function AddTooltipLines(view, row)
@@ -256,6 +283,8 @@ local function AddTooltipLines(view, row)
   end
 end
 
+-- Adds filling it the cheapest way to the shopping list, which then lists the empty crate or the
+-- writ and what fills it. Nothing to add while nothing that fills it has a price.
 ---@param row ArbitrageHandInRow
 ---@param rootDescription table
 local function ContextMenu(row, rootDescription)
@@ -271,7 +300,8 @@ local function ContextMenu(row, rootDescription)
     :SetEnabled(recipeKey ~= nil)
 end
 
--- Filling materials can load together, so redraw their names once per frame.
+-- A crate's or writ's name loads for the table, and a material's for what fills it, which draws the
+-- rows again once a frame.
 ---@param entry ArbitrageHandInPanelEntry
 ---@param itemID number
 ---@param success boolean
@@ -300,10 +330,12 @@ local handlers = {
 ---@param kind ArbitrageHandInKind
 function ns.HandInPanel.Create(panel, controlsParent, kind)
   local view = assert(VIEWS[kind])
+  -- Centered on the control row, clear of the portrait.
   local heading = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   heading:SetPoint("LEFT", controlsParent, "TOPLEFT", 66, -49)
   heading:SetText(view.heading)
 
+  -- Spans the table, from the item column to the scroll bar.
   local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   hint:SetPoint("TOPLEFT", panel, "TOPLEFT", 20, -6)
   hint:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -27, -6)
@@ -331,6 +363,7 @@ function ns.HandInPanel.Create(panel, controlsParent, kind)
   local entry = { kind = kind, view = view, panel = panel, table = itemTable }
   entries[kind] = entry
 
+  -- Item names only matter while the tab shows, and it draws every row as it shows.
   local events = CreateFrame("Frame")
   events:SetScript("OnEvent", function(_, event, ...)
     handlers[event](entry, ...)

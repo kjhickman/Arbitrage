@@ -108,6 +108,9 @@ local function BuyoutLookup(unitPrice)
   return ns.Database.GetLatestBuyout
 end
 
+-- Filling a crate or writ takes the crate or writ itself, which the plan never makes and so never
+-- chooses for. Left in, one nobody lists would leave the plan unpriced and the list with no
+-- choices.
 ---@param recipe ArbitrageStoredRecipe
 ---@return ArbitrageStoredRecipe
 local function WithoutOwnOutput(recipe)
@@ -133,7 +136,6 @@ end
 -- it. At Buyout prices, unitPrice can price a material instead, as a refresh of its listings does.
 -- The recipe can be one no character has learned yet; its materials are still only made with
 -- recipes they know. Nil without a recipe, or when the recipe can't be priced that way.
--- A crate's price can't change how its bundle is filled, so the crate itself is left out.
 ---@param recipe ArbitrageStoredRecipe?
 ---@param atBuyout boolean
 ---@param unitPrice (fun(itemID: number): number?)? at Buyout prices, a price to use before the Buyout

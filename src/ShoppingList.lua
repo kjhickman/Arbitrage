@@ -104,7 +104,7 @@ function ns.ShoppingList.GetRecipe(itemID, recipeKey)
   return WithKey(ns.RecipeBook.GetRecipes(itemID), recipeKey)
 end
 
--- A craft's recipe: one a character knows, filling a Waylaid Crate, which anyone can do, or else
+-- A craft's recipe: one a character knows, filling a crate or writ, which anyone can do, or else
 -- one a character could still learn, which the list plans the craft with but never makes a
 -- material with. Nil once none is so.
 ---@param craft ArbitrageShoppingCraft

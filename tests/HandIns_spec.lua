@@ -3,6 +3,7 @@ local NewEnvironment = dofile("tests/support/Environment.lua")
 describe("HandIns", function()
   -- Apprentice Fabrics: 10 Favor, filled by 2 Cured Light Hide or 20 Bolt of Linen Cloth.
   local FABRICS, CURED_LIGHT_HIDE, LINEN_BOLT, LIGHT_HIDE = 248702, 4231, 2996, 783
+  local SHOT_WRIT, FROST_WRIT, SHOT, FROST_POTION, HEAVY_STONE = 264037, 264056, 8069, 6050, 2838
 
   local environment
   local ns, recipes, typical, typicalReasons, current
@@ -35,6 +36,10 @@ describe("HandIns", function()
     assert(loadfile("src/CraftingPlanner.lua"), "loads CraftingPlanner.lua")("Arbitrage", ns)
     assert(loadfile("src/Crafting.lua"), "loads Crafting.lua")("Arbitrage", ns)
     assert(loadfile("src/WaylaidCrates.lua"), "loads WaylaidCrates.lua")("Arbitrage", ns)
+    ns.CraftsmansWrits = {
+      [FROST_WRIT] = { reputation = 125, itemID = FROST_POTION, quantity = 1 },
+      [SHOT_WRIT] = { reputation = 75, itemID = SHOT, quantity = 200 },
+    }
     assert(loadfile("src/HandIns.lua"), "loads HandIns.lua")("Arbitrage", ns)
   end)
 
@@ -132,9 +137,103 @@ describe("HandIns", function()
     assert.is_nil(ns.HandIns.GetFillRecipe(LINEN_BOLT, price.fill.recipeKey), "rejects a material as the hand-in")
   end)
 
-  it("prices only crates", function()
+  it("lists crates separately from other items", function()
     setfenv(1, environment)
     assert.is_nil(ns.HandIns.Price(CURED_LIGHT_HIDE))
     assert.are.equal(30, #ns.HandIns.GetItemIDs("crate"))
+  end)
+
+  it("prices buying and filling a writ for each reputation, without counting the pouch", function()
+    setfenv(1, environment)
+    current[FROST_POTION] = 1250
+    current[FROST_WRIT] = 2500
+
+    local prices = assert(ns.HandIns.Price(FROST_WRIT))
+    assert.are.equal("writ", prices.kind)
+    assert.are.equal(125, prices.reward)
+    assert.are.equal(0, prices.coin)
+    assert.are.equal(2500, prices.current.container)
+    assert.are.equal(10, prices.current.fillPerReward)
+    assert.are.equal(30, prices.current.buyAndFillPerReward)
+  end)
+
+  it("makes or buys all 200 requested items based on which costs less, even for an unlisted writ", function()
+    setfenv(1, environment)
+    recipes[SHOT] = {
+      { recipeKey = "solid-shot", outputQuantity = 200, reagents = { { itemID = HEAVY_STONE, quantity = 2 } } },
+    }
+    current[SHOT] = 6
+    current[HEAVY_STONE] = 150
+
+    local price = assert(ns.HandIns.Price(SHOT_WRIT)).current
+    assert.are.same({ itemID = SHOT, quantity = 200 }, price.material)
+    assert.are.equal(2, price.fill.leaves[HEAVY_STONE].quantity)
+    assert.is_nil(price.fill.leaves[SHOT])
+    assert.are.equal(4, price.fillPerReward)
+    assert.is_nil(price.container)
+    assert.is_nil(price.buyAndFillPerReward)
+
+    current[HEAVY_STONE] = 1000
+    price = assert(ns.HandIns.Price(SHOT_WRIT)).current
+    assert.are.equal(200, price.fill.leaves[SHOT].quantity)
+    assert.is_nil(price.fill.leaves[HEAVY_STONE])
+    assert.are.equal(16, price.fillPerReward)
+  end)
+
+  it("gives the shopping list a recipe for the writ itself and the full request", function()
+    setfenv(1, environment)
+    local key = "writ:" .. SHOT_WRIT
+    assert.are.same({
+      recipeKey = key,
+      outputItemID = SHOT_WRIT,
+      outputQuantity = 1,
+      reagents = { { itemID = SHOT_WRIT, quantity = 1 }, { itemID = SHOT, quantity = 200 } },
+    }, ns.HandIns.GetFillRecipe(SHOT_WRIT, key))
+    assert.is_nil(ns.HandIns.GetFillRecipe(FROST_WRIT, key), "rejects another writ's fill")
+    assert.is_nil(ns.HandIns.GetFillRecipe(FABRICS, key), "a writ fill doesn't fill a crate")
+    assert.is_nil(
+      ns.HandIns.GetFillRecipe(SHOT_WRIT, "waylaid:" .. FABRICS .. ":" .. LINEN_BOLT),
+      "rejects a crate key"
+    )
+    assert.is_nil(ns.HandIns.GetFillRecipe(SHOT, key), "rejects a material as the hand-in")
+  end)
+
+  it("chooses to make the request as the shopping list fills a writ nobody lists", function()
+    setfenv(1, environment)
+    recipes[SHOT] = {
+      { recipeKey = "solid-shot", outputQuantity = 200, reagents = { { itemID = HEAVY_STONE, quantity = 2 } } },
+    }
+    current[SHOT] = 6
+    current[HEAVY_STONE] = 150
+
+    local key = assert(ns.HandIns.Price(SHOT_WRIT)).current.fill.recipeKey
+    assert.are.same({ [SHOT] = "solid-shot" }, ns.Crafting.GetChoices(ns.HandIns.GetFillRecipe(SHOT_WRIT, key), true))
+  end)
+
+  it("lists only writs in item ID order for the Writs tab", function()
+    setfenv(1, environment)
+    assert.are.same({ SHOT_WRIT, FROST_WRIT }, ns.HandIns.GetItemIDs("writ"))
+  end)
+end)
+
+describe("Hand-in catalogs", function()
+  it("defines 150 writs with valid requests and 30 crates", function()
+    local data = {}
+    assert(loadfile("src/CraftsmansWrits.lua"), "loads CraftsmansWrits.lua")("Arbitrage", data)
+    assert(loadfile("src/WaylaidCrates.lua"), "loads WaylaidCrates.lua")("Arbitrage", data)
+    local rewards = { [75] = true, [125] = true, [200] = true }
+    local writCount, crateCount = 0, 0
+    for writID, writ in pairs(data.CraftsmansWrits) do
+      writCount = writCount + 1
+      assert.is_true(rewards[writ.reputation], "valid reputation for writ " .. writID)
+      assert.is_true(writ.quantity > 0 and writ.quantity % 1 == 0, "positive whole quantity for writ " .. writID)
+      assert.are_not.equal(writID, writ.itemID, "a writ doesn't ask for itself")
+      assert.is_nil(data.WaylaidCrates[writID], "a writ isn't also a crate")
+    end
+    for _ in pairs(data.WaylaidCrates) do
+      crateCount = crateCount + 1
+    end
+    assert.are.equal(150, writCount)
+    assert.are.equal(30, crateCount)
   end)
 end)

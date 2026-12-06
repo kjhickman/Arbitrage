@@ -94,37 +94,36 @@ describe("Window", function()
     assert.are.same({ "BOTTOMRIGHT", components.content, "BOTTOMRIGHT", -5, 8 }, components.tableBackground.points[2])
   end)
 
-  it(
-    "adds Opportunities, Database, Shopping List, and Crates tabs below the window and opens on Opportunities",
-    function()
-      setfenv(1, environment)
-      harness.ns.Window.Toggle()
-      local window = _G.ArbitrageWindow
-      local tabs = window.Tabs
+  it("adds five tabs below the window and opens on Opportunities", function()
+    setfenv(1, environment)
+    harness.ns.Window.Toggle()
+    local window = _G.ArbitrageWindow
+    local tabs = window.Tabs
 
-      assert.are.equal(4, #tabs)
-      assert.are.equal(4, window.numTabs)
-      assert.are.equal("Opportunities", tabs[1].text)
-      assert.are.equal("Database", tabs[2].text)
-      assert.are.equal("Shopping List", tabs[3].text)
-      assert.are.equal("Crates", tabs[4].text)
-      assert.are.same({ "TOPLEFT", window, "BOTTOMLEFT", 5, 2 }, tabs[1].points[1])
-      assert.are.equal(_G.ArbitrageWindowTab2, tabs[2])
-      assert.are.equal(_G.ArbitrageWindowTab3, tabs[3])
-      assert.are.equal(_G.ArbitrageWindowTab4, tabs[4])
-      assert.are.equal(1, window.selectedTab)
-      assert.is_true(tabs[1].selected)
-      for index = 2, 4 do
-        assert.is_false(tabs[index].selected)
-      end
-
-      local contents = harness.GetWindowContents()
-      assert.is_true(contents[1]:IsShown())
-      for index = 2, 4 do
-        assert.is_false(contents[index]:IsShown())
-      end
+    assert.are.equal(5, #tabs)
+    assert.are.equal(5, window.numTabs)
+    assert.are.equal("Opportunities", tabs[1].text)
+    assert.are.equal("Database", tabs[2].text)
+    assert.are.equal("Shopping List", tabs[3].text)
+    assert.are.equal("Crates", tabs[4].text)
+    assert.are.equal("Writs", tabs[5].text)
+    assert.are.same({ "TOPLEFT", window, "BOTTOMLEFT", 5, 2 }, tabs[1].points[1])
+    assert.are.equal(_G.ArbitrageWindowTab2, tabs[2])
+    assert.are.equal(_G.ArbitrageWindowTab3, tabs[3])
+    assert.are.equal(_G.ArbitrageWindowTab4, tabs[4])
+    assert.are.equal(_G.ArbitrageWindowTab5, tabs[5])
+    assert.are.equal(1, window.selectedTab)
+    assert.is_true(tabs[1].selected)
+    for index = 2, 5 do
+      assert.is_false(tabs[index].selected)
     end
-  )
+
+    local contents = harness.GetWindowContents()
+    assert.is_true(contents[1]:IsShown())
+    for index = 2, 5 do
+      assert.is_false(contents[index]:IsShown())
+    end
+  end)
 
   it("switches between tab contents and remembers the selected tab while the window is closed", function()
     setfenv(1, environment)

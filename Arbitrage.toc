@@ -66,4 +66,5 @@ src/Tooltip.lua
 src/Vendor.lua
 src/Disenchant.lua
 src/WaylaidCrates.lua
+src/CraftsmansWrits.lua
 src/HandIns.lua
