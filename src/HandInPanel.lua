@@ -1,0 +1,349 @@
+local _, ns = ...
+
+ns.HandInPanel = {}
+
+---@class ArbitrageHandInRow : ArbitrageItemTableItem
+---@field prices ArbitrageHandInPrices
+---@field reward number
+---@field fill string? what fills it, such as "10 Bronze Bar"
+---@field fillName string? the material's name in lowercase, which the column sorts by
+---@field container number?
+---@field fillPerReward number?
+---@field buyAndFillPerReward number?
+
+---@class ArbitrageHandInTerms
+---@field reward ArbitrageTerm
+---@field fill ArbitrageTerm
+---@field container ArbitrageTerm
+---@field fillPerReward ArbitrageTerm
+---@field buyAndFillPerReward ArbitrageTerm
+
+---@class ArbitrageHandInView
+---@field heading string
+---@field hint string
+---@field namePrefix string
+---@field minItemWidth number
+---@field profileName string
+---@field layoutKey ArbitrageColumnLayoutKey
+---@field terms ArbitrageHandInTerms
+---@field RewardLine fun(prices: ArbitrageHandInPrices): string
+
+---@class ArbitrageHandInPanelEntry
+---@field kind ArbitrageHandInKind
+---@field view ArbitrageHandInView
+---@field panel Frame
+---@field table ArbitrageItemTable
+
+local FormatMoney = ns.ItemTable.FormatMoney
+local FormatQuantity = ns.ItemTable.FormatQuantity
+local Terminology = ns.Terminology
+
+---@type table<ArbitrageHandInKind, ArbitrageHandInView>
+local VIEWS = {
+  crate = {
+    heading = Terminology.waylaidCrates.label,
+    hint = Terminology.waylaidCrates.definition,
+    namePrefix = "Waylaid Crate: ",
+    -- Room for Flowering Artisan Herbs, the longest crate name without its prefix.
+    minItemWidth = 130,
+    profileName = "Crates",
+    layoutKey = "crateColumns",
+    terms = {
+      reward = Terminology.crateFavor,
+      fill = Terminology.crateBundle,
+      container = Terminology.cratePrice,
+      fillPerReward = Terminology.currentFillPerFavor,
+      buyAndFillPerReward = Terminology.currentBuyAndFillPerFavor,
+    },
+    RewardLine = function(prices)
+      return ("Hand it in for %d Merchant's Favor and %s."):format(
+        prices.reward,
+        C_CurrencyInfo.GetCoinTextureString(prices.coin, 12)
+      )
+    end,
+  },
+}
+
+---@type table<ArbitrageHandInKind, ArbitrageHandInPanelEntry>
+local entries = {}
+-- Materials named in the table whose names were asked for and haven't loaded. One that fails to
+-- load stays here, so it isn't asked for again.
+---@type table<number, true>
+local requestedNames = {}
+local redrawPending = false
+
+---@param itemID number
+---@return string
+local function ItemName(itemID)
+  local name = C_Item.IsItemDataCachedByID(itemID) and C_Item.GetItemInfo(itemID)
+  if name then
+    return name
+  end
+  if not requestedNames[itemID] then
+    requestedNames[itemID] = true
+    C_Item.RequestLoadItemDataByID(itemID)
+  end
+  return "Item #" .. itemID
+end
+
+-- A crate's cost can go below zero when its coin pays for the whole bundle.
+---@param value number?
+---@return string?
+local function PerReward(value)
+  if value == nil then
+    return nil
+  end
+  if value < 0 then
+    return "-" .. FormatMoney(-value)
+  end
+  return FormatMoney(value)
+end
+
+---@param value number?
+---@return number?
+local function Round(value)
+  return value and math.floor(value + 0.5)
+end
+
+---@param terms ArbitrageHandInTerms
+---@return ArbitrageItemTableColumn[]
+local function Columns(terms)
+  return {
+    {
+      key = "reward",
+      label = terms.reward.label,
+      width = 48,
+      explanation = terms.reward.definition,
+      format = function(row)
+        return tostring(row.reward)
+      end,
+    },
+    {
+      key = "fill",
+      field = "fillName",
+      label = terms.fill.label,
+      width = 140,
+      explanation = terms.fill.definition,
+      ascending = true,
+      format = function(row)
+        return row.fill
+      end,
+    },
+    {
+      key = "container",
+      label = terms.container.label,
+      width = 80,
+      explanation = terms.container.definition,
+      ascending = true,
+      format = function(row)
+        return row.container and FormatMoney(row.container)
+      end,
+    },
+    {
+      key = "fillPerReward",
+      label = terms.fillPerReward.label,
+      width = 88,
+      explanation = terms.fillPerReward.definition,
+      ascending = true,
+      format = function(row)
+        return PerReward(row.fillPerReward)
+      end,
+    },
+    {
+      key = "buyAndFillPerReward",
+      label = terms.buyAndFillPerReward.label,
+      width = 120,
+      explanation = terms.buyAndFillPerReward.definition,
+      ascending = true,
+      format = function(row)
+        return PerReward(row.buyAndFillPerReward)
+      end,
+    },
+  }
+end
+
+-- Typical prices can still suggest what to fill when Current prices are missing.
+---@param prices ArbitrageHandInPrices
+---@return ArbitrageHandInPrice
+local function FillPrice(prices)
+  return prices.current.fill and prices.current or prices.typical
+end
+
+---@param kind ArbitrageHandInKind
+---@return ArbitrageHandInRow[]
+local function BuildRows(kind)
+  local rows = {}
+  for _, itemID in ipairs(ns.HandIns.GetItemIDs(kind)) do
+    local prices = assert(ns.HandIns.Price(itemID))
+    local current = prices.current
+    local material = FillPrice(prices).material
+    local name = material and ItemName(material.itemID)
+    rows[#rows + 1] = {
+      itemID = itemID,
+      prices = prices,
+      reward = prices.reward,
+      fill = material and FormatQuantity(material.quantity) .. " " .. name,
+      fillName = name and strlower(name),
+      container = current.container,
+      fillPerReward = Round(current.fillPerReward),
+      buyAndFillPerReward = Round(current.buyAndFillPerReward),
+    }
+  end
+  return rows
+end
+
+---@param entry ArbitrageHandInPanelEntry
+local function Render(entry)
+  local job = entry.view.profileName
+  ns.Profile.Start(job, "Pricing")
+  local rows = BuildRows(entry.kind)
+  ns.Profile.Size(job, #rows, entry.kind .. "s")
+  ns.Profile.Finish(job)
+  entry.table.SetItems(rows, true)
+end
+
+-- A hidden tab catches up when it shows.
+function ns.HandInPanel.Refresh()
+  for _, entry in pairs(entries) do
+    if entry.panel:IsVisible() then
+      Render(entry)
+    end
+  end
+end
+
+---@param prefix string
+---@param row ArbitrageItemTableRow
+---@param itemName string
+local function PopulateRow(prefix, row, itemName)
+  if itemName:sub(1, #prefix) == prefix then
+    itemName = itemName:sub(#prefix + 1)
+  end
+  row.itemName:SetText(itemName)
+end
+
+---@param view ArbitrageHandInView
+---@param row ArbitrageHandInRow
+local function AddTooltipLines(view, row)
+  local prices = row.prices
+  local Coins = C_CurrencyInfo.GetCoinTextureString
+  GameTooltip:AddLine(" ")
+  GameTooltip:AddLine(view.RewardLine(prices), 1, 1, 1, true)
+
+  local price = FillPrice(prices)
+  local plan, material = price.fill, price.material
+  if plan and material and row.fill then
+    local basis = price == prices.current and Terminology.current.label or Terminology.typical.label
+    local made = plan.leaves[material.itemID] == nil and ", made from these" or ""
+    GameTooltip:AddLine(("Fill with %s%s at %s prices:"):format(row.fill, made, basis), nil, nil, nil, true)
+    local lines = {}
+    for itemID, leaf in pairs(plan.leaves) do
+      local label = FormatQuantity(leaf.quantity) .. " " .. ItemName(itemID)
+      if leaf.source == "vendor" then
+        label = label .. " (vendor)"
+      end
+      lines[#lines + 1] = { label = label, cost = Round(leaf.price * leaf.quantity) }
+    end
+    table.sort(lines, function(left, right)
+      return left.label < right.label
+    end)
+    for _, line in ipairs(lines) do
+      GameTooltip:AddDoubleLine(line.label, Coins(line.cost, 12), 1, 1, 1, 1, 1, 1)
+    end
+  end
+
+  if prices.typical.isUncertain then
+    GameTooltip:AddLine("Typical estimate: " .. table.concat(prices.typical.reasons, ", "), 1, 0.82, 0, true)
+  end
+end
+
+---@param row ArbitrageHandInRow
+---@param rootDescription table
+local function ContextMenu(row, rootDescription)
+  local plan = FillPrice(row.prices).fill
+  local recipeKey = plan and plan.recipeKey
+  local atBuyout = row.prices.current.fill ~= nil
+  rootDescription
+    :CreateButton("Add to Shopping List", function()
+      if recipeKey then
+        ns.ShoppingList.AddCraft(row.itemID, recipeKey, 1, atBuyout)
+      end
+    end)
+    :SetEnabled(recipeKey ~= nil)
+end
+
+-- Filling materials can load together, so redraw their names once per frame.
+---@param entry ArbitrageHandInPanelEntry
+---@param itemID number
+---@param success boolean
+local function OnItemInfo(entry, itemID, success)
+  entry.table.HandleItemInfoReceived(itemID, success)
+  if not (success and requestedNames[itemID]) then
+    return
+  end
+  requestedNames[itemID] = nil
+  if not redrawPending then
+    redrawPending = true
+    C_Timer.After(0, function()
+      redrawPending = false
+      ns.HandInPanel.Refresh()
+    end)
+  end
+end
+
+local handlers = {
+  GET_ITEM_INFO_RECEIVED = OnItemInfo,
+  ITEM_DATA_LOAD_RESULT = OnItemInfo,
+}
+
+---@param panel Frame
+---@param controlsParent Frame
+---@param kind ArbitrageHandInKind
+function ns.HandInPanel.Create(panel, controlsParent, kind)
+  local view = assert(VIEWS[kind])
+  local heading = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  heading:SetPoint("LEFT", controlsParent, "TOPLEFT", 66, -49)
+  heading:SetText(view.heading)
+
+  local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  hint:SetPoint("TOPLEFT", panel, "TOPLEFT", 20, -6)
+  hint:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -27, -6)
+  hint:SetJustifyH("LEFT")
+  hint:SetWordWrap(false)
+  hint:SetText(view.hint)
+
+  local itemTable = ns.ItemTable.Create(panel, {
+    itemLabel = "Item",
+    minItemWidth = view.minItemWidth,
+    columns = Columns(view.terms),
+    layoutKey = view.layoutKey,
+    defaultSortKey = "buyAndFillPerReward",
+    populateRow = function(row, _, itemName)
+      PopulateRow(view.namePrefix, row, itemName)
+    end,
+    addTooltipLines = function(row)
+      AddTooltipLines(view, row)
+    end,
+    contextMenu = ContextMenu,
+    profileName = view.profileName .. " Table",
+  })
+  itemTable.frame:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -24)
+
+  local entry = { kind = kind, view = view, panel = panel, table = itemTable }
+  entries[kind] = entry
+
+  local events = CreateFrame("Frame")
+  events:SetScript("OnEvent", function(_, event, ...)
+    handlers[event](entry, ...)
+  end)
+  panel:SetScript("OnShow", function()
+    for event in pairs(handlers) do
+      events:RegisterEvent(event)
+    end
+    Render(entry)
+  end)
+  panel:SetScript("OnHide", function()
+    for event in pairs(handlers) do
+      events:UnregisterEvent(event)
+    end
+  end)
+end

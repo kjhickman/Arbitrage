@@ -1,0 +1,188 @@
+local _, ns = ...
+
+ns.HandIns = {}
+
+---@alias ArbitrageHandInKind "crate"
+
+---@class ArbitrageHandIn
+---@field itemID number
+---@field kind ArbitrageHandInKind
+---@field reward number
+---@field coin number copper counted toward the hand-in's costs
+---@field fills ArbitrageStoredRecipe[] includes the container so the shopping list counts it
+---@field priced ArbitrageStoredRecipe[] leaves out the container so one nobody lists can still be priced to fill
+
+---@class ArbitrageHandInPrice
+---@field fill ArbitrageCraftingPlan? the cheapest fill
+---@field material ArbitrageRecipeReagent? what fills it and how many
+---@field container number? the price of the unfilled item
+---@field fillPerReward number?
+---@field buyAndFillPerReward number?
+---@field isUncertain boolean
+---@field reasons string[]
+
+---@class ArbitrageHandInPrices
+---@field kind ArbitrageHandInKind
+---@field reward number
+---@field coin number
+---@field typical ArbitrageHandInPrice
+---@field current ArbitrageHandInPrice
+
+-- Handing a crate in also pays coin, 50 copper per Favor in every report on Wowhead: 2s 50c for a
+-- white Apprentice crate, 10s for a green Journeyman one, 15s for a green Expert one.
+local COPPER_PER_FAVOR = 50
+
+---@type table<number, ArbitrageHandIn>?
+local byItemID
+---@type table<ArbitrageHandInKind, number[]>
+local itemIDsByKind = {}
+
+-- Price the fill alone so a missing price for the empty item doesn't hide the cost to fill it.
+---@param itemID number
+---@param recipeKey string
+---@param materialID number
+---@param quantity number
+---@return ArbitrageStoredRecipe fill, ArbitrageStoredRecipe priced
+local function Fill(itemID, recipeKey, materialID, quantity)
+  local material = { itemID = materialID, quantity = quantity }
+  local fill = {
+    recipeKey = recipeKey,
+    outputItemID = itemID,
+    outputQuantity = 1,
+    reagents = { { itemID = itemID, quantity = 1 }, material },
+  }
+  local priced = { recipeKey = recipeKey, outputItemID = itemID, outputQuantity = 1, reagents = { material } }
+  return fill, priced
+end
+
+-- Keep each bundle's recipe key so crates already on the Shopping List can still be filled.
+---@param itemID number
+---@param crate ArbitrageWaylaidCrate
+---@return ArbitrageHandIn
+local function CrateHandIn(itemID, crate)
+  local fills, priced = {}, {}
+  for index, bundle in ipairs(crate.bundles) do
+    local materialID, quantity = bundle[1], bundle[2]
+    fills[index], priced[index] = Fill(itemID, "waylaid:" .. itemID .. ":" .. materialID, materialID, quantity)
+  end
+  return {
+    itemID = itemID,
+    kind = "crate",
+    reward = crate.favor,
+    coin = crate.favor * COPPER_PER_FAVOR,
+    fills = fills,
+    priced = priced,
+  }
+end
+
+-- Build on first use so logging in needn't build recipes for the hand-in tabs.
+---@return table<number, ArbitrageHandIn>
+local function Build()
+  if byItemID then
+    return byItemID
+  end
+
+  local handIns, crateIDs = {}, {}
+  for itemID, crate in pairs(ns.WaylaidCrates) do
+    handIns[itemID] = CrateHandIn(itemID, crate)
+    crateIDs[#crateIDs + 1] = itemID
+  end
+  table.sort(crateIDs)
+  byItemID, itemIDsByKind.crate = handIns, crateIDs
+  return handIns
+end
+
+-- A price estimate can have the same caveat for both the empty item and what fills it.
+---@param reasons string[]
+---@param additions string[]?
+local function AddReasons(reasons, additions)
+  for _, addition in ipairs(additions or {}) do
+    local found = false
+    for _, reason in ipairs(reasons) do
+      if reason == addition then
+        found = true
+        break
+      end
+    end
+    if not found then
+      reasons[#reasons + 1] = addition
+    end
+  end
+end
+
+-- A saved recipe key must belong to the item on that Shopping List line.
+---@param handIn ArbitrageHandIn
+---@param recipeKey string
+---@return ArbitrageStoredRecipe?
+local function FindFill(handIn, recipeKey)
+  for _, recipe in ipairs(handIn.fills) do
+    if recipe.recipeKey == recipeKey then
+      return recipe
+    end
+  end
+end
+
+-- A crate can pay more in coin than its bundle costs, so its cost per Favor can go below zero.
+---@param handIn ArbitrageHandIn
+---@param plan ArbitrageCraftingCostResult?
+---@param containerPrice number?
+---@param containerReasons string[]?
+---@return ArbitrageHandInPrice
+local function PriceWith(handIn, plan, containerPrice, containerReasons)
+  local reasons = {}
+  local fill
+  if plan and not plan.isUnknown then
+    ---@cast plan ArbitrageCraftingPlan
+    fill = plan
+    AddReasons(reasons, plan.reasons)
+  end
+  AddReasons(reasons, containerReasons)
+
+  return {
+    fill = fill,
+    material = fill and assert(FindFill(handIn, fill.recipeKey)).reagents[2],
+    container = containerPrice,
+    fillPerReward = fill and (fill.cost - handIn.coin) / handIn.reward,
+    buyAndFillPerReward = fill and containerPrice and (containerPrice + fill.cost - handIn.coin) / handIn.reward,
+    isUncertain = #reasons > 0,
+    reasons = reasons,
+  }
+end
+
+-- Give each tab all its crate or writ IDs in a fixed order.
+---@param kind ArbitrageHandInKind
+---@return number[]
+function ns.HandIns.GetItemIDs(kind)
+  Build()
+  return itemIDsByKind[kind]
+end
+
+-- What a crate or writ costs to fill, and to buy and fill, for each Favor or reputation at
+-- Typical and Current prices. Subtract the coin a crate pays. Nil for any other item.
+---@param itemID number
+---@return ArbitrageHandInPrices?
+function ns.HandIns.Price(itemID)
+  local handIn = Build()[itemID]
+  if not handIn then
+    return nil
+  end
+
+  local typicalPlan, currentPlan = ns.Crafting.GetRecipeCosts(handIn.priced)
+  local typical = ns.RollingMarketValue.Get({ tostring(itemID) })
+  return {
+    kind = handIn.kind,
+    reward = handIn.reward,
+    coin = handIn.coin,
+    typical = PriceWith(handIn, typicalPlan, typical and typical.value, typical and typical.reasons),
+    current = PriceWith(handIn, currentPlan, ns.Database.GetLatestBuyout(itemID)),
+  }
+end
+
+-- The Shopping List needs a craft that takes the empty crate or writ as well as what fills it.
+---@param itemID number
+---@param recipeKey string
+---@return ArbitrageStoredRecipe?
+function ns.HandIns.GetFillRecipe(itemID, recipeKey)
+  local handIn = Build()[itemID]
+  return handIn and FindFill(handIn, recipeKey)
+end

@@ -1,6 +1,6 @@
 local NewEnvironment = dofile("tests/support/Environment.lua")
 
-describe("CratePanel", function()
+describe("HandInPanel", function()
   -- Apprentice Ingots and Apprentice Fabrics pay 10 Favor; Apprentice Ore and Curiosities pay 5.
   local INGOTS, FABRICS, ORE, CURIOSITIES = 248703, 248702, 248683, 248685
   local BRONZE_BAR, CURED_LIGHT_HIDE, COPPER_ORE = 2841, 4231, 2770
@@ -9,7 +9,7 @@ describe("CratePanel", function()
   local content
   local components
 
-  -- A price as WaylaidCrates.Price gives one, for a bundle bought outright at unitPrice each.
+  -- A bundle bought outright at unitPrice each.
   local function Filled(crateID, favor, materialID, quantity, unitPrice, cratePrice, reasons)
     local cost = quantity * unitPrice
     return {
@@ -20,10 +20,10 @@ describe("CratePanel", function()
         isUncertain = reasons ~= nil,
         leaves = { [materialID] = { itemID = materialID, quantity = quantity, price = unitPrice, source = "auction" } },
       },
-      bundle = { itemID = materialID, quantity = quantity },
-      crate = cratePrice,
-      fillPerFavor = cost / favor - 50,
-      buyAndFillPerFavor = cratePrice and (cratePrice + cost) / favor - 50,
+      material = { itemID = materialID, quantity = quantity },
+      container = cratePrice,
+      fillPerReward = cost / favor - 50,
+      buyAndFillPerReward = cratePrice and (cratePrice + cost) / favor - 50,
       isUncertain = reasons ~= nil,
       reasons = reasons or {},
     }
@@ -44,8 +44,9 @@ describe("CratePanel", function()
 
   local function AddCrate(itemID, name, favor, current, typical)
     harness.itemInfo[itemID] = { "Waylaid Crate: " .. name, "item:" .. itemID, 1, 1, 1, "", "", 20, "", itemID, 0 }
-    harness.crates[itemID] = {
-      favor = favor,
+    harness.handIns[itemID] = {
+      kind = "crate",
+      reward = favor,
       coin = favor * 50,
       current = current,
       typical = typical or Unpriced(),
@@ -83,7 +84,7 @@ describe("CratePanel", function()
   local function Cells(itemID)
     local row = FindRow(itemID)
     local cells = {}
-    for _, key in ipairs({ "favor", "bundle", "crate", "fillPerFavor", "buyAndFillPerFavor" }) do
+    for _, key in ipairs({ "reward", "fill", "container", "fillPerReward", "buyAndFillPerReward" }) do
       cells[#cells + 1] = harness.PlainMoney(row[key].text)
     end
     return cells
@@ -99,9 +100,7 @@ describe("CratePanel", function()
     harness.itemInfo[COPPER_ORE] = { "Copper Ore", "item:2770", 1, 1, 1, "", "", 20, "", 2770, 0 }
 
     AddCrate(INGOTS, "Apprentice Ingots", 10, Filled(INGOTS, 10, BRONZE_BAR, 10, 150, 1500))
-    -- The coin handing it in pays covers its bundle.
     AddCrate(FABRICS, "Apprentice Fabrics", 10, Filled(FABRICS, 10, CURED_LIGHT_HIDE, 2, 100, 5000))
-    -- Nothing that fills it is listed now, so it fills at Typical prices.
     AddCrate(ORE, "Apprentice Ore", 5, Unpriced(), Filled(ORE, 5, COPPER_ORE, 20, 30, 100, { "prices swing a lot" }))
     AddCrate(CURIOSITIES, "Apprentice Curiosities", 5, Unpriced())
   end)
@@ -121,29 +120,29 @@ describe("CratePanel", function()
     assert.are.same({ "5", "20 Copper Ore", "—", "—", "—" }, Cells(ORE), "fills with the Typical bundle")
     assert.are.same({ "5", "—", "—", "—", "—" }, Cells(CURIOSITIES))
 
-    -- Costs sort cheapest first when their header is clicked.
     components.headers["Fill / Favor"]:Click()
     assert.are.same(
       { "Apprentice Fabrics", "Apprentice Ingots", "Apprentice Ore", "Apprentice Curiosities" },
-      VisibleNames()
+      VisibleNames(),
+      "sorts costs cheapest first when their header is clicked"
     )
   end)
 
   it("prices crates only while the tab can be seen", function()
     setfenv(1, environment)
     harness.ns.Window.Toggle()
-    assert.are.equal(0, harness.GetCratePriceCalls())
+    assert.are.equal(0, harness.GetHandInPriceCalls("crate"))
 
     environment.ArbitrageWindow.Tabs[4]:Click()
-    assert.are.equal(4, harness.GetCratePriceCalls())
-    harness.ns.CratePanel.Refresh()
-    assert.are.equal(8, harness.GetCratePriceCalls(), "prices change while it shows")
+    assert.are.equal(4, harness.GetHandInPriceCalls("crate"))
+    harness.ns.HandInPanel.Refresh()
+    assert.are.equal(8, harness.GetHandInPriceCalls("crate"), "prices change while it shows")
 
     environment.ArbitrageWindow.Tabs[1]:Click()
-    harness.ns.CratePanel.Refresh()
-    assert.are.equal(8, harness.GetCratePriceCalls())
+    harness.ns.HandInPanel.Refresh()
+    assert.are.equal(8, harness.GetHandInPriceCalls("crate"))
     environment.ArbitrageWindow.Tabs[4]:Click()
-    assert.are.equal(12, harness.GetCratePriceCalls(), "catches up as it shows")
+    assert.are.equal(12, harness.GetHandInPriceCalls("crate"), "catches up as it shows")
   end)
 
   it("adds filling a crate with its cheapest bundle to the shopping list from its menu", function()
@@ -151,7 +150,7 @@ describe("CratePanel", function()
     for key, crateID, materialID, quantity in
       ([[waylaid:248703:2841 248703 2841 10 waylaid:248683:2770 248683 2770 20]]):gmatch("(%S+) (%d+) (%d+) (%d+)")
     do
-      harness.crateFillRecipes[key] = {
+      harness.fillRecipes[key] = {
         recipeKey = key,
         outputItemID = tonumber(crateID),
         outputQuantity = 1,
@@ -172,23 +171,24 @@ describe("CratePanel", function()
     local request = harness.choiceRequests[#harness.choiceRequests]
     assert.are.same({ INGOTS, "waylaid:248703:2841", true }, { request.itemID, request.recipeKey, request.atBuyout })
 
-    -- Its materials are the empty crate and the bundle.
     local materials = {}
     for _, row in ipairs(harness.ns.ShoppingList.GetMaterials().rows) do
       materials[#materials + 1] = row.name .. " x" .. row.need
     end
     assert.are.same({ "Bronze Bar x10", "Waylaid Crate: Apprentice Ingots x1" }, materials)
 
-    -- A crate filled at Typical prices makes its choices at them.
     FindRow(ORE):Click("RightButton")
     harness.contextMenus[#harness.contextMenus].entries[1].Pick()
     request = harness.choiceRequests[#harness.choiceRequests]
-    assert.are.same({ ORE, "waylaid:248683:2770", false }, { request.itemID, request.recipeKey, request.atBuyout })
+    assert.are.same(
+      { ORE, "waylaid:248683:2770", false },
+      { request.itemID, request.recipeKey, request.atBuyout },
+      "a crate filled at Typical prices makes its choices at them"
+    )
 
-    -- With no bundle priced, there's nothing to fill it with.
     FindRow(CURIOSITIES):Click("RightButton")
     menu = harness.contextMenus[#harness.contextMenus]
-    assert.is_false(menu.entries[1]:IsEnabled())
+    assert.is_false(menu.entries[1]:IsEnabled(), "with no bundle priced, there's nothing to fill it with")
     menu.entries[1].Pick()
     assert.are.equal(0, harness.ns.ShoppingList.GetCount(CURIOSITIES))
   end)
@@ -216,17 +216,16 @@ describe("CratePanel", function()
     local bronze = harness.itemInfo[BRONZE_BAR]
     harness.itemInfo[BRONZE_BAR] = nil
     OpenCratesTab()
-    assert.are.equal("10 Item #2841", FindRow(INGOTS).bundle.text)
+    assert.are.equal("10 Item #2841", FindRow(INGOTS).fill.text)
     assert.is_true(Contains(harness.requestedItemIDs, BRONZE_BAR))
 
     harness.itemInfo[BRONZE_BAR] = bronze
     harness.FireEvent("GET_ITEM_INFO_RECEIVED", BRONZE_BAR, true)
     harness.RunAllTimers()
-    assert.are.equal("10 Bronze Bar", FindRow(INGOTS).bundle.text)
+    assert.are.equal("10 Bronze Bar", FindRow(INGOTS).fill.text)
 
-    -- Hidden, the tab stops listening, and names what loaded as it shows again.
     environment.ArbitrageWindow.Tabs[1]:Click()
     harness.FireEvent("GET_ITEM_INFO_RECEIVED", BRONZE_BAR, true)
-    assert.are.equal(0, #harness.timers)
+    assert.are.equal(0, #harness.timers, "the tab stops listening while hidden")
   end)
 end)

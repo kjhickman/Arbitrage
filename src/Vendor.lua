@@ -29,7 +29,7 @@ function ns.Vendor.CacheMerchantPrices()
 
   if updated then
     ns.OpportunityPanel.Refresh()
-    ns.CratePanel.Refresh()
+    ns.HandInPanel.Refresh()
     ns.DatabaseIndex.Invalidate()
   end
 end

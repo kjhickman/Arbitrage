@@ -36,7 +36,7 @@ src/OpportunityPanel.lua
 src/DatabaseIndex.lua
 src/DatabaseFilters.lua
 src/DatabasePanel.lua
-src/CratePanel.lua
+src/HandInPanel.lua
 src/ShoppingPanel.lua
 src/AuctionHouseBuy.lua
 src/Window.lua
@@ -66,3 +66,4 @@ src/Tooltip.lua
 src/Vendor.lua
 src/Disenchant.lua
 src/WaylaidCrates.lua
+src/HandIns.lua

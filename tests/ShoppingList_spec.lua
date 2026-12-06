@@ -139,7 +139,7 @@ describe("ShoppingList", function()
           return unlearnedRecipes[itemID] or {}
         end,
       },
-      WaylaidCrates = {
+      HandIns = {
         GetFillRecipe = function(itemID, recipeKey)
           local recipe = crateRecipes[recipeKey]
           return recipe and recipe.outputItemID == itemID and recipe or nil

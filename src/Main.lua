@@ -10,7 +10,7 @@ local function Noop() end
 
 local function RefreshPrices()
   ns.OpportunityPanel.Refresh()
-  ns.CratePanel.Refresh()
+  ns.HandInPanel.Refresh()
   ns.ShoppingPanel.Refresh()
   ns.CraftingWindow.Refresh()
   ns.TrainerWindow.Refresh()
@@ -128,7 +128,7 @@ local function RegisterSlashCommands()
       local removed = ns.RecipeBook.ForgetCharacter(argument)
       if removed then
         ns.OpportunityPanel.Refresh()
-        ns.CratePanel.Refresh()
+        ns.HandInPanel.Refresh()
         ns.ShoppingPanel.Refresh()
         ns.CraftingWindow.Refresh()
         ns.DatabaseIndex.Invalidate()

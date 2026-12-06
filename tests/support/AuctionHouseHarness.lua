@@ -1391,11 +1391,9 @@ return function()
   -- What each item disenchants into, by item ID, at "typical" and "current" prices. Giving any item
   -- a value makes disenchanting available.
   local disenchantValues = {}
-  -- Waylaid Crates by item ID, as WaylaidCrates.Price returns them, and the recipes that fill them by
-  -- recipe key, as GetFillRecipe returns them.
-  local crates = {}
-  local crateFillRecipes = {}
-  local cratePriceCalls = 0
+  local handIns = {}
+  local fillRecipes = {}
+  local handInPriceCalls = {}
 
   local ns = {
     Crafting = {
@@ -1523,22 +1521,26 @@ return function()
         return "Main"
       end,
     },
-    WaylaidCrates = {
-      GetItemIDs = function()
+    HandIns = {
+      GetItemIDs = function(kind)
         local itemIDs = {}
-        for itemID in pairs(crates) do
-          itemIDs[#itemIDs + 1] = itemID
+        for itemID, prices in pairs(handIns) do
+          if prices.kind == kind then
+            itemIDs[#itemIDs + 1] = itemID
+          end
         end
         table.sort(itemIDs)
         return itemIDs
       end,
       Price = function(itemID)
-        cratePriceCalls = cratePriceCalls + 1
-        return crates[itemID]
+        local prices = handIns[itemID]
+        if prices then
+          handInPriceCalls[prices.kind] = (handInPriceCalls[prices.kind] or 0) + 1
+        end
+        return prices
       end,
-      -- Like the real lookup, only the crate's own bundles fill it.
       GetFillRecipe = function(itemID, recipeKey)
-        local recipe = crateFillRecipes[recipeKey]
+        local recipe = fillRecipes[recipeKey]
         return recipe and recipe.outputItemID == itemID and recipe or nil
       end,
     },
@@ -1599,7 +1601,7 @@ return function()
   assert(loadfile("src/DatabaseIndex.lua"), "loads DatabaseIndex.lua")("Arbitrage", ns)
   assert(loadfile("src/DatabaseFilters.lua"), "loads DatabaseFilters.lua")("Arbitrage", ns)
   assert(loadfile("src/DatabasePanel.lua"), "loads DatabasePanel.lua")("Arbitrage", ns)
-  assert(loadfile("src/CratePanel.lua"), "loads CratePanel.lua")("Arbitrage", ns)
+  assert(loadfile("src/HandInPanel.lua"), "loads HandInPanel.lua")("Arbitrage", ns)
   assert(loadfile("src/ShoppingList.lua"), "loads ShoppingList.lua")("Arbitrage", ns)
   assert(loadfile("src/ShoppingSearch.lua"), "loads ShoppingSearch.lua")("Arbitrage", ns)
   assert(loadfile("src/ShoppingPurchase.lua"), "loads ShoppingPurchase.lua")("Arbitrage", ns)
@@ -1799,10 +1801,10 @@ return function()
     unlearnedRecipes = unlearnedRecipes,
     vendorPrices = vendorPrices,
     disenchantValues = disenchantValues,
-    crates = crates,
-    crateFillRecipes = crateFillRecipes,
-    GetCratePriceCalls = function()
-      return cratePriceCalls
+    handIns = handIns,
+    fillRecipes = fillRecipes,
+    GetHandInPriceCalls = function(kind)
+      return handInPriceCalls[kind] or 0
     end,
     ownedItems = ownedItems,
     contextMenus = contextMenus,

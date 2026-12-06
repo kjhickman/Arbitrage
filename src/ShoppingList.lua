@@ -111,7 +111,7 @@ end
 ---@return ArbitrageStoredRecipe? recipe, boolean unlearned
 function ns.ShoppingList.GetCraftRecipe(craft)
   local recipe = ns.ShoppingList.GetRecipe(craft.itemID, craft.recipeKey)
-    or ns.WaylaidCrates.GetFillRecipe(craft.itemID, craft.recipeKey)
+    or ns.HandIns.GetFillRecipe(craft.itemID, craft.recipeKey)
   if recipe then
     return recipe, false
   end

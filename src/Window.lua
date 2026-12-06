@@ -13,7 +13,7 @@ local TABS = {
   { label = "Opportunities", create = "OpportunityPanel" },
   { label = "Database", create = "DatabasePanel" },
   { label = "Shopping List", create = "ShoppingPanel" },
-  { label = "Crates", create = "CratePanel" },
+  { label = "Crates", create = "HandInPanel", kind = "crate" },
 }
 
 ---@type ArbitrageWindowFrame?
@@ -55,7 +55,7 @@ function ns.Window.Toggle()
       content:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -69)
       content:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -5, 6)
       content:Hide()
-      ns[tabInfo.create].Create(content, frame)
+      ns[tabInfo.create].Create(content, frame, tabInfo.kind)
       contents[index] = content
 
       -- PanelTabButtonTemplate adds each tab to frame.Tabs; the name is the fallback lookup.

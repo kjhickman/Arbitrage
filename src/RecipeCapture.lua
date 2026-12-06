@@ -170,7 +170,7 @@ local function CaptureProfession()
   unsupportedCount = unsupportedCount or 0
   local previous = ns.RecipeBook.SaveProfession(professionName, recipes, unsupportedCount, unlearnedRecipes)
   ns.OpportunityPanel.Refresh()
-  ns.CratePanel.Refresh()
+  ns.HandInPanel.Refresh()
   ns.CraftingWindow.Refresh()
   ns.DatabaseIndex.Invalidate()
 
@@ -240,7 +240,7 @@ local function PruneLearnedProfessions()
   local changed = ns.RecipeBook.SetCanDisenchant(canDisenchant)
   if ns.RecipeBook.PruneProfessions(active) or changed then
     ns.OpportunityPanel.Refresh()
-    ns.CratePanel.Refresh()
+    ns.HandInPanel.Refresh()
     ns.CraftingWindow.Refresh()
     ns.DatabaseIndex.Invalidate()
   end

@@ -271,7 +271,7 @@ describe("RecipeCapture", function()
           auctionHouseRefreshes = auctionHouseRefreshes + 1
         end,
       },
-      CratePanel = {
+      HandInPanel = {
         Refresh = function() end,
       },
       CraftingWindow = {

@@ -112,3 +112,10 @@ ns.Terminology.currentBuyAndFillPerFavor = {
   label = "Buy + Fill / Favor",
   definition = "What buying the crate and filling it costs for each Merchant's Favor at Current prices, less the coin handing it in pays.",
 }
+
+---@type ArbitrageTerm
+ns.Terminology.waylaidCrates = {
+  label = "Waylaid Crates",
+  definition = "Costs are for each Merchant's Favor, less the coin handing a crate in pays. "
+    .. "Right-click a crate to add it to your shopping list.",
+}
