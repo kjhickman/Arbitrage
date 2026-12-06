@@ -189,6 +189,25 @@ describe("Crafting", function()
     assert.are.same({ [200] = "smelt" }, ns.Crafting.GetChoices(learnable, true))
   end)
 
+  it("chooses how to get other materials even when a recipe takes back its own unlisted item", function()
+    setfenv(1, environment)
+    recipes[200][1].recipeKey = "smelt"
+    ns.Database.GetVendorPrice = function()
+      return nil
+    end
+    local fill = {
+      recipeKey = "fill",
+      outputItemID = 900,
+      outputQuantity = 1,
+      reagents = { { itemID = 900, quantity = 1 }, { itemID = 200, quantity = 3 } },
+    }
+
+    local choices = ns.Crafting.GetChoices(fill, true)
+    assert.are.same({ [200] = "smelt" }, choices, "can choose while the item itself has no price")
+    prices[900] = 1000
+    assert.are.same(choices, ns.Crafting.GetChoices(fill, true), "listing the item changes no choice")
+  end)
+
   it("makes or buys an item itself, whichever costs less, buying it when they cost the same", function()
     setfenv(1, environment)
     recipes[100][1].recipeKey = "forge"

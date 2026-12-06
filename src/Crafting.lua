@@ -108,11 +108,32 @@ local function BuyoutLookup(unitPrice)
   return ns.Database.GetLatestBuyout
 end
 
+---@param recipe ArbitrageStoredRecipe
+---@return ArbitrageStoredRecipe
+local function WithoutOwnOutput(recipe)
+  local reagents = {}
+  for _, reagent in ipairs(recipe.reagents) do
+    if reagent.itemID ~= recipe.outputItemID then
+      reagents[#reagents + 1] = reagent
+    end
+  end
+  if #reagents == #recipe.reagents then
+    return recipe
+  end
+  return {
+    recipeKey = recipe.recipeKey,
+    outputItemID = recipe.outputItemID,
+    outputQuantity = recipe.outputQuantity,
+    reagents = reagents,
+  }
+end
+
 -- The make-or-buy choices behind the recipe's Buyout Craft Cost, or its Craft Cost when atBuyout is
 -- false: each craftable material's recipe key when the cheapest way makes it, or false when it buys
 -- it. At Buyout prices, unitPrice can price a material instead, as a refresh of its listings does.
 -- The recipe can be one no character has learned yet; its materials are still only made with
 -- recipes they know. Nil without a recipe, or when the recipe can't be priced that way.
+-- A crate's price can't change how its bundle is filled, so the crate itself is left out.
 ---@param recipe ArbitrageStoredRecipe?
 ---@param atBuyout boolean
 ---@param unitPrice (fun(itemID: number): number?)? at Buyout prices, a price to use before the Buyout
@@ -122,7 +143,7 @@ function ns.Crafting.GetChoices(recipe, atBuyout, unitPrice)
     return nil
   end
   local lookup = atBuyout and BuyoutLookup(unitPrice) or MarketValue
-  local plan = CalculateCost(recipe.outputItemID, lookup, nil, { recipe }, true)
+  local plan = CalculateCost(recipe.outputItemID, lookup, nil, { WithoutOwnOutput(recipe) }, true)
   if plan == nil or plan.isUnknown then
     return nil
   end
