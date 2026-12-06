@@ -4,6 +4,7 @@ describe("ShoppingList", function()
   local environment
   local ns, realmName, recipes, choices, choiceRequests, buyouts, vendorPrices, owned, names, changes, scanPlans
   local refreshedChoices, characterName, Mail, now, unlearnedRecipes, itemChoices, itemChoiceRequests
+  local crateRecipes
 
   -- Item IDs: an Anvil uses two Copper Bars and a Coarse Stone; a Copper Bar is smelted from a
   -- Copper Ore, and a Bronze Bar from a Copper Bar and a Tin Ore, two at a time.
@@ -100,6 +101,8 @@ describe("ShoppingList", function()
     -- or, with refreshed prices, as those choose.
     itemChoices = {}
     itemChoiceRequests = {}
+    -- Recipes that fill a Waylaid Crate, by recipe key.
+    crateRecipes = {}
     -- The cheapest way to make one of each material at Buyout prices.
     scanPlans = {
       [COPPER_BAR] = { recipeKey = "smelt-copper", cost = 25 },
@@ -134,6 +137,12 @@ describe("ShoppingList", function()
         end,
         GetUnlearnedRecipes = function(itemID)
           return unlearnedRecipes[itemID] or {}
+        end,
+      },
+      WaylaidCrates = {
+        GetFillRecipe = function(itemID, recipeKey)
+          local recipe = crateRecipes[recipeKey]
+          return recipe and recipe.outputItemID == itemID and recipe or nil
         end,
       },
       Crafting = {
@@ -183,6 +192,39 @@ describe("ShoppingList", function()
     ns.ShoppingList.OnChange(function()
       changes = changes + 1
     end)
+  end)
+
+  it("plans filling a Waylaid Crate as a craft of the empty crate and its bundle", function()
+    setfenv(1, environment)
+    local CRATE = 50
+    names[CRATE] = "Waylaid Crate: Apprentice Ingots"
+    buyouts[CRATE] = 1500
+    crateRecipes["waylaid:50:11"] = {
+      recipeKey = "waylaid:50:11",
+      outputItemID = CRATE,
+      outputQuantity = 1,
+      reagents = { { itemID = CRATE, quantity = 1 }, { itemID = BRONZE_BAR, quantity = 10 } },
+    }
+    choices[CRATE] = { [BRONZE_BAR] = false }
+
+    assert.is_false(ns.ShoppingList.AddCraft(CRATE, "waylaid:51:11", 0, true), "needs a count")
+    assert.is_true(ns.ShoppingList.AddCraft(CRATE, "waylaid:50:11", 2, true))
+    assert.are.same({ CRATE, "waylaid:50:11", true, nil }, choiceRequests[#choiceRequests])
+    local recipe, unlearned = ns.ShoppingList.GetCraftRecipe(ns.ShoppingList.GetCrafts()[1])
+    assert.are.equal(crateRecipes["waylaid:50:11"], recipe)
+    assert.is_false(unlearned)
+
+    -- A crate already in your bags is one fewer to buy.
+    owned[CRATE] = 1
+    assert.are.same({
+      "Bronze Bar 0 20 0 buy 20 1800",
+      "Waylaid Crate: Apprentice Ingots 0 2 1 buy 1 1500",
+    }, Describe(ns.ShoppingList.GetMaterials()))
+
+    -- A key naming another crate's bundle fills nothing.
+    ns.ShoppingList.Clear()
+    ns.ShoppingList.AddCraft(CRATE, "waylaid:51:11", 1, true)
+    assert.is_nil(ns.ShoppingList.GetCraftRecipe(ns.ShoppingList.GetCrafts()[1]))
   end)
 
   it("counts what you've bought as yours until you collect it from the mailbox", function()

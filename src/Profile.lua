@@ -61,6 +61,8 @@ local JOB_ORDER = {
   "Opportunities Table",
   "Database Index",
   "Database Table",
+  "Crates",
+  "Crates Table",
 }
 -- Benchmarks pause the garbage collector, so they work in bursts of about this long per frame.
 local BENCHMARK_FRAME_MS = 50

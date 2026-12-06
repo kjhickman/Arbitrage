@@ -82,3 +82,33 @@ ns.Terminology.currentRoi = {
   label = "Current ROI",
   definition = "Return on investment at Current prices: Current Profit as a share of Current Craft Cost.",
 }
+
+---@type ArbitrageTerm
+ns.Terminology.crateFavor = {
+  label = "Favor",
+  definition = "The Merchant's Favor handing in the filled crate pays. It also pays 50 copper for each Favor.",
+}
+
+---@type ArbitrageTerm
+ns.Terminology.crateBundle = {
+  label = "Fill With",
+  definition = "The bundle that fills the crate for least at Current prices. Its material is made rather than bought when a recipe your characters know makes it for less.",
+}
+
+---@type ArbitrageTerm
+ns.Terminology.cratePrice = {
+  label = "Crate",
+  definition = "The empty crate's Current price.",
+}
+
+---@type ArbitrageTerm
+ns.Terminology.currentFillPerFavor = {
+  label = "Fill / Favor",
+  definition = "What filling a crate you already have costs for each Merchant's Favor at Current prices, less the coin handing it in pays. Below zero when the coin pays for the whole bundle.",
+}
+
+---@type ArbitrageTerm
+ns.Terminology.currentBuyAndFillPerFavor = {
+  label = "Buy + Fill / Favor",
+  definition = "What buying the crate and filling it costs for each Merchant's Favor at Current prices, less the coin handing it in pays.",
+}

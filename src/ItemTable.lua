@@ -51,6 +51,7 @@ ns.ItemTable = {}
 ---@field width number its width until it's resized
 ---@field explanation string?
 ---@field hidden boolean? left out until chosen from the column menu
+---@field ascending boolean? sorts smallest first, such as a cost, before its header is clicked again
 ---@field unavailable boolean? left out of the table and its menu, such as Sale Rate without the Companion's sales
 ---@field format fun(item: ArbitrageItemTableItem): string?, boolean?, boolean?
 
@@ -386,11 +387,12 @@ end
 ---@type table<string, fun()[]>
 local tablesByLayout = {}
 
--- Names sort A to Z first; values sort largest first.
+-- Names sort A to Z first; values sort largest first, unless their column sorts smallest first.
 ---@param key string
+---@param columnsByKey table<string, ArbitrageItemTableColumn>
 ---@return boolean
-local function SortsAscending(key)
-  return key == "item"
+local function SortsAscending(key, columnsByKey)
+  return key == "item" or (columnsByKey[key] ~= nil and columnsByKey[key].ascending == true)
 end
 
 -- The columns that show, left to right, and the width that leaves the Item column.
@@ -466,7 +468,7 @@ local function LoadLayout(options, columnsByKey, saved)
   if saved.sortKey == "item" or (type(saved.sortKey) == "string" and columnsByKey[saved.sortKey]) then
     sortKey = saved.sortKey
   end
-  local sortAscending = SortsAscending(sortKey)
+  local sortAscending = SortsAscending(sortKey, columnsByKey)
   if sortKey == saved.sortKey and type(saved.sortAscending) == "boolean" then
     sortAscending = saved.sortAscending
   end
@@ -486,9 +488,10 @@ local function LoadLayout(options, columnsByKey, saved)
 end
 
 ---@param options ArbitrageItemTableOptions
+---@param columnsByKey table<string, ArbitrageItemTableColumn>
 ---@param layout ArbitrageColumnLayout
 ---@return ArbitrageSavedColumnLayout
-local function SaveLayout(options, layout)
+local function SaveLayout(options, columnsByKey, layout)
   ---@type ArbitrageSavedColumnLayout
   local saved = {}
   for index, column in ipairs(options.columns) do
@@ -508,7 +511,9 @@ local function SaveLayout(options, layout)
       saved.widths[key] = layout.widths[key]
     end
   end
-  if layout.sortKey ~= options.defaultSortKey or layout.sortAscending ~= SortsAscending(layout.sortKey) then
+  if
+    layout.sortKey ~= options.defaultSortKey or layout.sortAscending ~= SortsAscending(layout.sortKey, columnsByKey)
+  then
     saved.sortKey, saved.sortAscending = layout.sortKey, layout.sortAscending
   end
   return saved
@@ -918,7 +923,7 @@ function ns.ItemTable.Create(parent, options)
 
   -- Saves the layout after a change, with this table's sort, for every table sharing it to show.
   local function Change()
-    ns.Config.Set(options.layoutKey, SaveLayout(options, layout))
+    ns.Config.Set(options.layoutKey, SaveLayout(options, columnsByKey, layout))
     for _, sync in ipairs(tablesByLayout[options.layoutKey]) do
       if sync ~= Sync then
         sync()
@@ -932,7 +937,7 @@ function ns.ItemTable.Create(parent, options)
     if sortKey == key then
       layout.sortKey, layout.sortAscending = key, not sortAscending
     else
-      layout.sortKey, layout.sortAscending = key, SortsAscending(key)
+      layout.sortKey, layout.sortAscending = key, SortsAscending(key, columnsByKey)
     end
     Change()
   end
@@ -1248,7 +1253,7 @@ function ns.ItemTable.Create(parent, options)
     local shownKey, shownAscending = layout.sortKey, layout.sortAscending
     if not IsShown(shownKey) then
       shownKey = IsShown(options.defaultSortKey) and options.defaultSortKey or "item"
-      shownAscending = SortsAscending(shownKey)
+      shownAscending = SortsAscending(shownKey, columnsByKey)
     end
     local resort = shownKey ~= sortKey or shownAscending ~= sortAscending
     sortKey, sortAscending = shownKey, shownAscending
@@ -1304,7 +1309,7 @@ function ns.ItemTable.Create(parent, options)
 
   ---@return boolean
   local function IsDefaultLayout()
-    local saved = SaveLayout(options, layout)
+    local saved = SaveLayout(options, columnsByKey, layout)
     return saved.order == nil and saved.shown == nil and saved.widths == nil
   end
 

@@ -13,6 +13,7 @@ local TABS = {
   { label = "Opportunities", create = "OpportunityPanel" },
   { label = "Database", create = "DatabasePanel" },
   { label = "Shopping List", create = "ShoppingPanel" },
+  { label = "Crates", create = "CratePanel" },
 }
 
 ---@type ArbitrageWindowFrame?

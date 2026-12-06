@@ -353,6 +353,15 @@ local function RunOnce(options)
     end
   end
 
+  -- Opening the Crates tab prices every Waylaid Crate, each bundle made or bought.
+  Scenario("Crates tab", { "Crates", "Crates Table" }, function()
+    ns.Window.Toggle()
+    local tab = _G.ArbitrageWindowTab4
+    tab:GetScript("OnClick")(tab)
+    client.Settle()
+    ns.Window.Toggle()
+  end)
+
   -- A scan or a vendor visit changes prices while the window is closed, as it does in play.
   Scenario("Prices change while closed", {}, function()
     ns.DatabaseIndex.Invalidate()

@@ -446,6 +446,9 @@ return function()
       function frame:RegisterEvent(eventName)
         self.registeredEvents[eventName] = true
       end
+      function frame:UnregisterEvent(eventName)
+        self.registeredEvents[eventName] = nil
+      end
     end
 
     if template == "ColumnDisplayButtonShortTemplate" then
@@ -1388,6 +1391,11 @@ return function()
   -- What each item disenchants into, by item ID, at "typical" and "current" prices. Giving any item
   -- a value makes disenchanting available.
   local disenchantValues = {}
+  -- Waylaid Crates by item ID, as WaylaidCrates.Price returns them, and the recipes that fill them by
+  -- recipe key, as GetFillRecipe returns them.
+  local crates = {}
+  local crateFillRecipes = {}
+  local cratePriceCalls = 0
 
   local ns = {
     Crafting = {
@@ -1515,6 +1523,25 @@ return function()
         return "Main"
       end,
     },
+    WaylaidCrates = {
+      GetItemIDs = function()
+        local itemIDs = {}
+        for itemID in pairs(crates) do
+          itemIDs[#itemIDs + 1] = itemID
+        end
+        table.sort(itemIDs)
+        return itemIDs
+      end,
+      Price = function(itemID)
+        cratePriceCalls = cratePriceCalls + 1
+        return crates[itemID]
+      end,
+      -- Like the real lookup, only the crate's own bundles fill it.
+      GetFillRecipe = function(itemID, recipeKey)
+        local recipe = crateFillRecipes[recipeKey]
+        return recipe and recipe.outputItemID == itemID and recipe or nil
+      end,
+    },
     Scan = {
       GetStatus = function()
         return scanStatus
@@ -1572,6 +1599,7 @@ return function()
   assert(loadfile("src/DatabaseIndex.lua"), "loads DatabaseIndex.lua")("Arbitrage", ns)
   assert(loadfile("src/DatabaseFilters.lua"), "loads DatabaseFilters.lua")("Arbitrage", ns)
   assert(loadfile("src/DatabasePanel.lua"), "loads DatabasePanel.lua")("Arbitrage", ns)
+  assert(loadfile("src/CratePanel.lua"), "loads CratePanel.lua")("Arbitrage", ns)
   assert(loadfile("src/ShoppingList.lua"), "loads ShoppingList.lua")("Arbitrage", ns)
   assert(loadfile("src/ShoppingSearch.lua"), "loads ShoppingSearch.lua")("Arbitrage", ns)
   assert(loadfile("src/ShoppingPurchase.lua"), "loads ShoppingPurchase.lua")("Arbitrage", ns)
@@ -1771,6 +1799,11 @@ return function()
     unlearnedRecipes = unlearnedRecipes,
     vendorPrices = vendorPrices,
     disenchantValues = disenchantValues,
+    crates = crates,
+    crateFillRecipes = crateFillRecipes,
+    GetCratePriceCalls = function()
+      return cratePriceCalls
+    end,
     ownedItems = ownedItems,
     contextMenus = contextMenus,
     shownDialogs = shownDialogs,

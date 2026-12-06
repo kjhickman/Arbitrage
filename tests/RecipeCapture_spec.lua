@@ -271,6 +271,9 @@ describe("RecipeCapture", function()
           auctionHouseRefreshes = auctionHouseRefreshes + 1
         end,
       },
+      CratePanel = {
+        Refresh = function() end,
+      },
       CraftingWindow = {
         Refresh = function()
           craftingWindowRefreshes = craftingWindowRefreshes + 1

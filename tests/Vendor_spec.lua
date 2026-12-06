@@ -7,6 +7,7 @@ describe("Vendor", function()
   local onEvent
   local prices
   local opportunityRefreshes
+  local crateRefreshes
   local databaseInvalidations
   local offers
 
@@ -17,6 +18,7 @@ describe("Vendor", function()
     onEvent = nil
     prices = {}
     opportunityRefreshes = 0
+    crateRefreshes = 0
     databaseInvalidations = 0
 
     function CreateFrame()
@@ -89,6 +91,11 @@ describe("Vendor", function()
           opportunityRefreshes = opportunityRefreshes + 1
         end,
       },
+      CratePanel = {
+        Refresh = function()
+          crateRefreshes = crateRefreshes + 1
+        end,
+      },
       DatabaseIndex = {
         Invalidate = function()
           databaseInvalidations = databaseInvalidations + 1
@@ -127,6 +134,7 @@ describe("Vendor", function()
     assert(prices[300] == nil, "ignores free offers")
     assert(prices[400] == nil, "ignores unpurchasable offers")
     assert.are.equal(1, opportunityRefreshes)
+    assert.are.equal(1, crateRefreshes)
     assert.are.equal(1, databaseInvalidations)
   end)
 
@@ -141,6 +149,7 @@ describe("Vendor", function()
     ns.Vendor.Register()
     onEvent()
     assert.are.equal(0, opportunityRefreshes)
+    assert.are.equal(0, crateRefreshes)
     assert.are.equal(0, databaseInvalidations)
   end)
 end)

@@ -104,12 +104,14 @@ function ns.ShoppingList.GetRecipe(itemID, recipeKey)
   return WithKey(ns.RecipeBook.GetRecipes(itemID), recipeKey)
 end
 
--- A craft's recipe: one a character knows, or else one a character could still learn, which the
--- list plans the craft with but never makes a material with. Nil once neither is so.
+-- A craft's recipe: one a character knows, filling a Waylaid Crate, which anyone can do, or else
+-- one a character could still learn, which the list plans the craft with but never makes a
+-- material with. Nil once none is so.
 ---@param craft ArbitrageShoppingCraft
 ---@return ArbitrageStoredRecipe? recipe, boolean unlearned
 function ns.ShoppingList.GetCraftRecipe(craft)
   local recipe = ns.ShoppingList.GetRecipe(craft.itemID, craft.recipeKey)
+    or ns.WaylaidCrates.GetFillRecipe(craft.itemID, craft.recipeKey)
   if recipe then
     return recipe, false
   end
@@ -325,31 +327,43 @@ function ns.ShoppingList.OnChange(callback)
   listeners[#listeners + 1] = callback
 end
 
--- Adds crafts of the opportunity's recipe, or more of a craft already on the list. Its materials
--- follow the make-or-buy choices behind the costs the details show: at Buyout prices when it has
--- them. A material another craft already uses keeps the list's choice. The recipe can be one no
--- character has learned yet.
----@param opportunity ArbitrageCraftOpportunity
----@param count number
----@return boolean added false when the opportunity names no recipe
-function ns.ShoppingList.Add(opportunity, count)
-  local recipeKey = opportunity.recipeKey
-  if not recipeKey or not IsCount(count) then
+-- Adds crafts of the recipe, or more of a craft of the item already on the list, which keeps its
+-- recipe. Its materials follow the make-or-buy choices behind its costs, at Buyout prices when
+-- atBuyout is set. A material another craft already uses keeps the list's choice.
+---@param itemID number
+---@param recipeKey string
+---@param count number crafts
+---@param atBuyout boolean
+---@return boolean added
+function ns.ShoppingList.AddCraft(itemID, recipeKey, count, atBuyout)
+  if not IsCount(count) then
     return false
   end
 
-  local _, craft = Find(list.crafts, opportunity.itemID)
+  local _, craft = Find(list.crafts, itemID)
   if craft then
     craft.count = math.min(craft.count + count, MAX_COUNT)
   else
-    craft = { itemID = opportunity.itemID, recipeKey = recipeKey, count = math.min(count, MAX_COUNT) }
+    craft = { itemID = itemID, recipeKey = recipeKey, count = math.min(count, MAX_COUNT) }
     list.crafts[#list.crafts + 1] = craft
   end
 
   local recipe = ns.ShoppingList.GetCraftRecipe(craft)
-  FillChoices(ns.Crafting.GetChoices(recipe, opportunity.buyoutMaterials ~= nil))
+  FillChoices(ns.Crafting.GetChoices(recipe, atBuyout))
   Changed()
   return true
+end
+
+-- Adds crafts of the opportunity's recipe, with the make-or-buy choices behind the costs the details
+-- show: at Buyout prices when it has them. The recipe can be one no character has learned yet.
+---@param opportunity ArbitrageCraftOpportunity
+---@param count number
+---@return boolean added false when the opportunity names no recipe
+function ns.ShoppingList.Add(opportunity, count)
+  if not opportunity.recipeKey then
+    return false
+  end
+  return ns.ShoppingList.AddCraft(opportunity.itemID, opportunity.recipeKey, count, opportunity.buyoutMaterials ~= nil)
 end
 
 -- Adds some of an item, or more of one already on the list. One a character can craft is made or

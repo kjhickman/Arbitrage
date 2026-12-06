@@ -13,6 +13,7 @@ describe("Main", function()
   local returnKeys
   local opportunityPanelRegisterCount
   local opportunityPanelRefreshCount
+  local cratePanelRefreshCount
   local shoppingListInitCount
   local shoppingListRegisterCount
   local shoppingPanelRegisterCount
@@ -53,6 +54,7 @@ describe("Main", function()
     returnKeys = true
     opportunityPanelRegisterCount = 0
     opportunityPanelRefreshCount = 0
+    cratePanelRefreshCount = 0
     shoppingListInitCount = 0
     shoppingListRegisterCount = 0
     shoppingPanelRegisterCount = 0
@@ -94,6 +96,11 @@ describe("Main", function()
         end,
         Register = function()
           opportunityPanelRegisterCount = opportunityPanelRegisterCount + 1
+        end,
+      },
+      CratePanel = {
+        Refresh = function()
+          cratePanelRefreshCount = cratePanelRefreshCount + 1
         end,
       },
       Window = {
@@ -298,6 +305,7 @@ describe("Main", function()
     SlashCmdList.ARBITRAGE("forget zug zugzwang")
     assert.are.equal("zug zugzwang", forgottenCharacter)
     assert.are.equal(1, opportunityPanelRefreshCount)
+    assert.are.equal(1, cratePanelRefreshCount)
     assert.are.equal(1, shoppingPanelRefreshCount)
     assert.are.equal(1, craftingWindowRefreshCount)
     assert.are.equal(1, databaseInvalidateCount)
@@ -387,6 +395,7 @@ describe("Main", function()
     assert(savedTimestamp == 123, "timestamps the completed scan")
     assert(outcome:find("Full scan done", 1, true), "reports successful scan completion")
     assert(opportunityPanelRefreshCount == 1, "refreshes the Auction House status after saving a scan")
+    assert.are.equal(1, cratePanelRefreshCount)
     assert.are.equal(1, shoppingPanelRefreshCount)
     assert.are.equal(1, craftingWindowRefreshCount)
     assert.are.equal(1, databaseInvalidateCount)

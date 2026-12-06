@@ -33,6 +33,8 @@
 - A disenchant is worth what each material it can yield sells for at the Auction House after the cut, or to a vendor when that pays more, times its chance and average count. A material without a price counts as nothing and makes the profit uncertain, so Current Profit can now be yellow too, and **Hide uncertain opportunities** hides those crafts. Outcomes under a 1% chance, like a rare's Nexus Crystal, don't. Hovering a craft that disenchants lists what one item disenchants into.
 - Item tooltips show what disenchanting an item is expected to bring at Current and Typical prices, after Vendor, or for the stack with Shift, and pricing details list what each material adds, at Current prices when known. Item details show both under Prices, with a Disenchant section listing each material. Turn either tooltip line off with **Show Current Disenchant** or **Show Typical Disenchant** in `/arb settings`.
 - Arbitrage learns which characters have Enchanting as they log in, so log in once on each enchanter after updating.
+- Add a Crates tab to the `/arb` window that ranks every Waylaid Crate by what each Merchant's Favor costs, after the coin handing a crate in pays: **Fill / Favor** for a crate you already have, and **Buy + Fill / Favor** to buy the crate too, at Current prices, cheapest first. **Fill With** names the cheapest bundle, made rather than bought when a recipe your characters know makes it for less, and hovering a crate lists what filling it takes and what handing it in pays.
+- Right-click a crate in the Crates tab to add filling it to the Shopping List. The list then counts the empty crate, with any in your bags counting first, and the bundle's materials, made or bought like any other.
 
 ### Companion
 
