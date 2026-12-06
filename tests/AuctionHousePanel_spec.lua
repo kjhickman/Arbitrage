@@ -1,5 +1,25 @@
 local NewEnvironment = dofile("tests/support/Environment.lua")
 
+it("loads Terminology, Config, and OpportunityPanel in Arbitrage.toc order", function()
+  local environment = NewEnvironment()
+  environment.FakeEventFrames()
+  local ns = {}
+  local want = {
+    ["src/Terminology.lua"] = true,
+    ["src/Config.lua"] = true,
+    ["src/OpportunityPanel.lua"] = true,
+  }
+  local loaded = 0
+  for line in io.lines("Arbitrage.toc") do
+    local path = line:match("^(src/.+%.lua)%s*$")
+    if path and want[path] then
+      assert(environment.loadfile(path))("Arbitrage", ns)
+      loaded = loaded + 1
+    end
+  end
+  assert.are.equal(3, loaded)
+end)
+
 describe("AuctionHousePanel", function()
   local environment
   local harness
@@ -201,6 +221,117 @@ describe("AuctionHousePanel", function()
         components.searchBox:Type("fla")
         assert.are.equal("", FilterLine())
         assert.are.equal(-4, TableTop())
+      end)
+
+      it("offers ROI, sale rate, and skill-up presets and lists the chosen filters until reset", function()
+        setfenv(1, environment)
+        harness.sales[100] = { 1000, 0.1 }
+        local menu = filterDropdown:OpenMenu()
+        local roiMenu = MenuEntry(menu, "Minimum ROI")
+        local rateMenu = MenuEntry(menu, "Minimum sale rate")
+        local skillUpMenu = MenuEntry(menu, "Skill-up")
+        assert.are.same(
+          { "Show all crafts", "+5%", "+10%", "+20%", "+50%", "+100%", "+200%", "+500%" },
+          Labels(roiMenu)
+        )
+        assert.are.same({ "Show all crafts", "1%", "2%", "5%", "10%", "20%", "50%" }, Labels(rateMenu))
+        assert.are.same({ "Show all crafts", "Any skill-up", "Yellow or orange", "Orange only" }, Labels(skillUpMenu))
+
+        local roi = MenuEntry(roiMenu, "+20%")
+        local rate = MenuEntry(rateMenu, "5%")
+        local skillUp = MenuEntry(skillUpMenu, "Orange only")
+        roi:Pick()
+        rate:Pick()
+        skillUp:Pick()
+        assert.is_true(roi:IsSelected())
+        assert.is_true(rate:IsSelected())
+        assert.is_true(skillUp:IsSelected())
+        assert.is_true(filterDropdown.ResetButton.shown)
+        local prefix = "Filters: Minimum ROI +20% · Minimum sale rate 5% · "
+        assert.are.equal(prefix .. "Orange skill-up", FilterLine())
+
+        MenuEntry(skillUpMenu, "Yellow or orange"):Pick()
+        assert.are.equal(prefix .. "Yellow or orange skill-up", FilterLine())
+        MenuEntry(skillUpMenu, "Any skill-up"):Pick()
+        assert.are.equal(prefix .. "Any skill-up", FilterLine())
+
+        filterDropdown.ResetButton:Click()
+        assert.are.equal("", FilterLine())
+        assert.is_false(filterDropdown.ResetButton.shown)
+        for _, submenu in ipairs({ roiMenu, rateMenu, skillUpMenu }) do
+          assert.is_true(MenuEntry(submenu, "Show all crafts"):IsSelected())
+        end
+      end)
+
+      it("omits the saved minimum sale rate until the Companion's sales data is available", function()
+        setfenv(1, environment)
+        ARBITRAGE_CONFIG.minimumSaleRate = 10
+        harness.ns.OpportunityPanel.Refresh()
+        assert.are.equal("", FilterLine())
+        assert.is_false(filterDropdown.ResetButton.shown)
+        local menu = filterDropdown:OpenMenu()
+        for _, label in ipairs(Labels(menu)) do
+          assert.are_not.equal("Minimum sale rate", label)
+        end
+
+        MenuEntry(MenuEntry(menu, "Minimum ROI"), "+20%"):Pick()
+        assert.are.equal("Filters: Minimum ROI +20%", FilterLine())
+        assert.is_true(filterDropdown.ResetButton.shown)
+        filterDropdown.ResetButton:Click()
+        assert.are.equal("", FilterLine())
+        assert.is_false(filterDropdown.ResetButton.shown)
+        assert.are.equal(10, ARBITRAGE_CONFIG.minimumSaleRate)
+
+        harness.sales[100] = { 1000, 0.1 }
+        harness.ns.OpportunityPanel.Refresh()
+        assert.are.equal("Filters: Minimum sale rate 10%", FilterLine())
+        assert.is_true(filterDropdown.ResetButton.shown)
+        local rateMenu = MenuEntry(filterDropdown:OpenMenu(), "Minimum sale rate")
+        assert.is_true(MenuEntry(rateMenu, "10%"):IsSelected())
+        filterDropdown.ResetButton:Click()
+        assert.are.equal("", FilterLine())
+        assert.is_false(filterDropdown.ResetButton.shown)
+        assert.is_true(MenuEntry(rateMenu, "Show all crafts"):IsSelected())
+      end)
+
+      it("selects exactly one choice in every submenu at the defaults", function()
+        setfenv(1, environment)
+        harness.sales[100] = { 1000, 0.1 }
+        local menu = filterDropdown:OpenMenu()
+        assert.are.same({
+          "Minimum profit (Current)",
+          "Minimum profit (Typical)",
+          "Minimum ROI",
+          "Minimum sale rate",
+          "Recipes",
+          "Profession",
+          "Crafter",
+          "Skill-up",
+          "Sell to",
+          "Hide uncertain opportunities",
+        }, Labels(menu))
+        local selected = {}
+        for _, submenu in ipairs(menu.entries) do
+          if submenu.entries then
+            for _, choice in ipairs(submenu.entries) do
+              if choice:IsSelected() then
+                assert.is_nil(selected[submenu.label], submenu.label .. " has more than one choice selected")
+                selected[submenu.label] = choice.label
+              end
+            end
+          end
+        end
+        assert.are.same({
+          ["Minimum profit (Current)"] = "Show all crafts",
+          ["Minimum profit (Typical)"] = "Show all crafts",
+          ["Minimum ROI"] = "Show all crafts",
+          ["Minimum sale rate"] = "Show all crafts",
+          Recipes = "Known",
+          Profession = "All professions",
+          Crafter = "All characters",
+          ["Skill-up"] = "Show all crafts",
+          ["Sell to"] = "Any",
+        }, selected)
       end)
 
       it("lists unlearned recipes when asked, naming the choice above the table", function()
