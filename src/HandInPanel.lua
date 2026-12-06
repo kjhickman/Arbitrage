@@ -2,8 +2,7 @@ local _, ns = ...
 
 ns.HandInPanel = {}
 
--- A crate or writ as its table shows it, with its costs in whole copper for each Favor or
--- reputation.
+-- Keep the exact cost per Favor or reputation so the cheapest rows come first.
 ---@class ArbitrageHandInRow : ArbitrageItemTableItem
 ---@field prices ArbitrageHandInPrices
 ---@field reward number
@@ -35,6 +34,7 @@ ns.HandInPanel = {}
 ---@field view ArbitrageHandInView
 ---@field panel Frame
 ---@field table ArbitrageItemTable
+---@field pricesByItemID table<number, ArbitrageHandInPrices>? prices from the last render
 
 local FormatMoney = ns.ItemTable.FormatMoney
 local FormatQuantity = ns.ItemTable.FormatQuantity
@@ -109,23 +109,25 @@ local function ItemName(itemID)
   return "Item #" .. itemID
 end
 
--- A cost for each Favor or reputation, below zero when a crate's coin pays for the whole bundle.
+-- Coin amounts show whole copper, even when a price is fractional.
+---@param value number
+---@return number
+local function Round(value)
+  return math.floor(value + 0.5)
+end
+
+-- Round for display only, so equal-looking costs still sort cheapest first.
 ---@param value number?
 ---@return string?
 local function PerReward(value)
   if value == nil then
     return nil
   end
+  value = Round(value)
   if value < 0 then
     return "-" .. FormatMoney(-value)
   end
   return FormatMoney(value)
-end
-
----@param value number?
----@return number?
-local function Round(value)
-  return value and math.floor(value + 0.5)
 end
 
 -- Costs sort cheapest first, so the best crates and writs lead.
@@ -194,12 +196,14 @@ local function FillPrice(prices)
   return prices.current.fill and prices.current or prices.typical
 end
 
+-- A name can change what the row shows without changing its price.
 ---@param kind ArbitrageHandInKind
+---@param pricesByItemID table<number, ArbitrageHandInPrices>
 ---@return ArbitrageHandInRow[]
-local function BuildRows(kind)
+local function BuildRows(kind, pricesByItemID)
   local rows = {}
   for _, itemID in ipairs(ns.HandIns.GetItemIDs(kind)) do
-    local prices = assert(ns.HandIns.Price(itemID))
+    local prices = pricesByItemID[itemID]
     local current = prices.current
     local material = FillPrice(prices).material
     local name = material and ItemName(material.itemID)
@@ -210,20 +214,26 @@ local function BuildRows(kind)
       fill = material and FormatQuantity(material.quantity) .. " " .. name,
       fillName = name and strlower(name),
       container = current.container,
-      fillPerReward = Round(current.fillPerReward),
-      buyAndFillPerReward = Round(current.buyAndFillPerReward),
+      fillPerReward = current.fillPerReward,
+      buyAndFillPerReward = current.buyAndFillPerReward,
     }
   end
   return rows
 end
 
+-- Recheck prices when the tab opens or prices change.
 ---@param entry ArbitrageHandInPanelEntry
 local function Render(entry)
   local job = entry.view.profileName
   ns.Profile.Start(job, "Pricing")
-  local rows = BuildRows(entry.kind)
+  local pricesByItemID = {}
+  for _, itemID in ipairs(ns.HandIns.GetItemIDs(entry.kind)) do
+    pricesByItemID[itemID] = assert(ns.HandIns.Price(itemID))
+  end
+  local rows = BuildRows(entry.kind, pricesByItemID)
   ns.Profile.Size(job, #rows, entry.kind .. "s")
   ns.Profile.Finish(job)
+  entry.pricesByItemID = pricesByItemID
   entry.table.SetItems(rows, true)
 end
 
@@ -300,8 +310,17 @@ local function ContextMenu(row, rootDescription)
     :SetEnabled(recipeKey ~= nil)
 end
 
--- A crate's or writ's name loads for the table, and a material's for what fills it, which draws the
--- rows again once a frame.
+-- The player might leave the tab between the name loading and the redraw.
+local function RedrawNames()
+  redrawPending = false
+  for _, entry in pairs(entries) do
+    if entry.panel:IsVisible() and entry.pricesByItemID then
+      entry.table.SetItems(BuildRows(entry.kind, entry.pricesByItemID), true)
+    end
+  end
+end
+
+-- Several names can arrive in one frame, so redraw Fill With once for the batch.
 ---@param entry ArbitrageHandInPanelEntry
 ---@param itemID number
 ---@param success boolean
@@ -313,10 +332,7 @@ local function OnItemInfo(entry, itemID, success)
   requestedNames[itemID] = nil
   if not redrawPending then
     redrawPending = true
-    C_Timer.After(0, function()
-      redrawPending = false
-      ns.HandInPanel.Refresh()
-    end)
+    C_Timer.After(0, RedrawNames)
   end
 end
 

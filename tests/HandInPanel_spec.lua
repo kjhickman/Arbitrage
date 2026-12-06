@@ -221,18 +221,20 @@ describe("HandInPanel", function()
     assert.are.equal("Typical estimate: prices swing a lot", harness.tooltipLines[#harness.tooltipLines])
   end)
 
-  it("names a bundle's material once the game loads it", function()
+  it("names a bundle's material once the game loads it without checking prices again", function()
     setfenv(1, environment)
     local bronze = harness.itemInfo[BRONZE_BAR]
     harness.itemInfo[BRONZE_BAR] = nil
     OpenTab(4)
     assert.are.equal("10 Item #2841", FindRow(INGOTS).fill.text)
     assert.is_true(Contains(harness.requestedItemIDs, BRONZE_BAR))
+    local priceCalls = harness.GetHandInPriceCalls("crate")
 
     harness.itemInfo[BRONZE_BAR] = bronze
     harness.FireEvent("GET_ITEM_INFO_RECEIVED", BRONZE_BAR, true)
     harness.RunAllTimers()
     assert.are.equal("10 Bronze Bar", FindRow(INGOTS).fill.text)
+    assert.are.equal(priceCalls, harness.GetHandInPriceCalls("crate"))
 
     environment.ArbitrageWindow.Tabs[1]:Click()
     harness.FireEvent("GET_ITEM_INFO_RECEIVED", BRONZE_BAR, true)
@@ -266,6 +268,19 @@ describe("HandInPanel", function()
         harness.tooltipLines[2]
       )
       assert.are.equal("Fill with 1 Frost Protection Potion at Current prices:", harness.tooltipLines[3])
+    end)
+
+    it("ranks writs by exact costs when both columns show the same whole copper", function()
+      setfenv(1, environment)
+      AddWrit(FROST_WRIT, "Frost Protection Potion", 125, Filled("writ:264056", 125, 0, FROST_POTION, 1, 3970, 1000))
+      OpenTab(5)
+
+      local cheapestFirst = { "Frost Protection Potion", "Crafted Solid Shot" }
+      assert.are.same(cheapestFirst, VisibleNames(), "Buy + Fill / Rep sorts by the cost before rounding")
+      components.headers["Fill / Rep"]:Click()
+      assert.are.same(cheapestFirst, VisibleNames(), "Fill / Rep sorts by the cost before rounding")
+      assert.are.same({ "125", "1 Frost Protection Potion", "10s 00c", "32c", "40c" }, Cells(FROST_WRIT))
+      assert.are.same({ "75", "200 Crafted Solid Shot", "6s 00c", "32c", "40c" }, Cells(SHOT_WRIT))
     end)
 
     it("adds the writ and its full request to the shopping list on right-click", function()
