@@ -234,11 +234,11 @@ describe("AuctionHousePanel", function()
           { "Show all crafts", "+5%", "+10%", "+20%", "+50%", "+100%", "+200%", "+500%" },
           Labels(roiMenu)
         )
-        assert.are.same({ "Show all crafts", "1%", "2%", "5%", "10%", "20%", "50%" }, Labels(rateMenu))
+        assert.are.same({ "Show all crafts", "50%", "60%", "70%", "80%", "90%" }, Labels(rateMenu))
         assert.are.same({ "Show all crafts", "Any skill-up", "Yellow or orange", "Orange only" }, Labels(skillUpMenu))
 
         local roi = MenuEntry(roiMenu, "+20%")
-        local rate = MenuEntry(rateMenu, "5%")
+        local rate = MenuEntry(rateMenu, "60%")
         local skillUp = MenuEntry(skillUpMenu, "Orange only")
         roi:Pick()
         rate:Pick()
@@ -247,7 +247,7 @@ describe("AuctionHousePanel", function()
         assert.is_true(rate:IsSelected())
         assert.is_true(skillUp:IsSelected())
         assert.is_true(filterDropdown.ResetButton.shown)
-        local prefix = "Filters: Minimum ROI +20% · Minimum sale rate 5% · "
+        local prefix = "Filters: Minimum ROI +20% · Minimum sale rate 60% · "
         assert.are.equal(prefix .. "Orange skill-up", FilterLine())
 
         MenuEntry(skillUpMenu, "Yellow or orange"):Pick()
@@ -265,7 +265,7 @@ describe("AuctionHousePanel", function()
 
       it("omits the saved minimum sale rate until the Companion's sales data is available", function()
         setfenv(1, environment)
-        ARBITRAGE_CONFIG.minimumSaleRate = 10
+        ARBITRAGE_CONFIG.minimumSaleRate = 70
         harness.ns.OpportunityPanel.Refresh()
         assert.are.equal("", FilterLine())
         assert.is_false(filterDropdown.ResetButton.shown)
@@ -280,14 +280,14 @@ describe("AuctionHousePanel", function()
         filterDropdown.ResetButton:Click()
         assert.are.equal("", FilterLine())
         assert.is_false(filterDropdown.ResetButton.shown)
-        assert.are.equal(10, ARBITRAGE_CONFIG.minimumSaleRate)
+        assert.are.equal(70, ARBITRAGE_CONFIG.minimumSaleRate)
 
         harness.sales[100] = { 1000, 0.1 }
         harness.ns.OpportunityPanel.Refresh()
-        assert.are.equal("Filters: Minimum sale rate 10%", FilterLine())
+        assert.are.equal("Filters: Minimum sale rate 70%", FilterLine())
         assert.is_true(filterDropdown.ResetButton.shown)
         local rateMenu = MenuEntry(filterDropdown:OpenMenu(), "Minimum sale rate")
-        assert.is_true(MenuEntry(rateMenu, "10%"):IsSelected())
+        assert.is_true(MenuEntry(rateMenu, "70%"):IsSelected())
         filterDropdown.ResetButton:Click()
         assert.are.equal("", FilterLine())
         assert.is_false(filterDropdown.ResetButton.shown)
