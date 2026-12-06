@@ -6,6 +6,7 @@ describe("HandInPanel", function()
   local BRONZE_BAR, CURED_LIGHT_HIDE, COPPER_ORE = 2841, 4231, 2770
   local SHOT_WRIT, FROST_WRIT, SHOT, FROST_POTION = 264037, 264056, 8069, 6050
   local SHOT_QUEST, FROST_QUEST = 94237, 94256
+  local SHOT_POUCH, FROST_POUCH = 3496, 7498
   local environment
   local harness
   local content
@@ -59,10 +60,10 @@ describe("HandInPanel", function()
     }
   end
 
-  local function AddWrit(itemID, questID, name, rep, current)
+  local function AddWrit(itemID, questID, name, rep, coin, current)
     harness.itemInfo[itemID] = { "Craftsman's Writ: " .. name, "item:" .. itemID, 1, 1, 1, "", "", 20, "", itemID, 0 }
     harness.handIns[itemID] =
-      { kind = "writ", questID = questID, reward = rep, coin = 0, current = current, typical = Unpriced() }
+      { kind = "writ", questID = questID, reward = rep, coin = coin, current = current, typical = Unpriced() }
   end
 
   local function OpenTab(index)
@@ -260,13 +261,21 @@ describe("HandInPanel", function()
       setfenv(1, environment)
       harness.itemInfo[SHOT] = { "Crafted Solid Shot", "item:8069", 1, 1, 1, "", "", 200, "", 8069, 0 }
       harness.itemInfo[FROST_POTION] = { "Frost Protection Potion", "item:6050", 1, 1, 1, "", "", 20, "", 6050, 0 }
-      AddWrit(SHOT_WRIT, SHOT_QUEST, "Crafted Solid Shot", 75, Filled("writ:264037", 75, 0, SHOT, 200, 12, 600))
+      AddWrit(
+        SHOT_WRIT,
+        SHOT_QUEST,
+        "Crafted Solid Shot",
+        75,
+        SHOT_POUCH,
+        Filled("writ:264037", 75, SHOT_POUCH, SHOT, 200, 12, 600)
+      )
       AddWrit(
         FROST_WRIT,
         FROST_QUEST,
         "Frost Protection Potion",
         125,
-        Filled("writ:264056", 125, 0, FROST_POTION, 1, 1250, 2500)
+        FROST_POUCH,
+        Filled("writ:264056", 125, FROST_POUCH, FROST_POTION, 1, 1250, 2500)
       )
     end)
 
@@ -277,14 +286,14 @@ describe("HandInPanel", function()
       assert.is_not_nil(harness.FindFontString("Craftsman's Writs"))
       assert.is_not_nil(components.headers.Rep)
       assert.are.same({ "Frost Protection Potion", "Crafted Solid Shot" }, VisibleNames())
-      assert.are.same({ "125", "1 Frost Protection Potion", "25s 00c", "10c", "30c" }, Cells(FROST_WRIT))
-      assert.are.same({ "75", "200 Crafted Solid Shot", "6s 00c", "32c", "40c" }, Cells(SHOT_WRIT))
+      assert.are.same({ "125", "1 Frost Protection Potion", "25s 00c", "-50c", "-30c" }, Cells(FROST_WRIT))
+      assert.are.same({ "75", "200 Crafted Solid Shot", "6s 00c", "-15c", "-7c" }, Cells(SHOT_WRIT))
 
       local row = FindRow(FROST_WRIT)
       row.scripts.OnEnter(row)
       assert.are.equal("item:264056", GameTooltip.hyperlink)
       assert.are.equal(
-        "Hand it in for 125 reputation and a Coin Pouch. Each writ counts once a day.",
+        "Hand it in for 125 reputation and a Coin Pouch worth 7498c on average. Each writ counts once a day.",
         harness.tooltipLines[2]
       )
       assert.are.equal("Fill with 1 Frost Protection Potion at Current prices:", harness.tooltipLines[3])
@@ -297,7 +306,8 @@ describe("HandInPanel", function()
         FROST_QUEST,
         "Frost Protection Potion",
         125,
-        Filled("writ:264056", 125, 0, FROST_POTION, 1, 3970, 1000)
+        FROST_POUCH,
+        Filled("writ:264056", 125, FROST_POUCH, FROST_POTION, 1, 5650, 1000)
       )
       OpenTab(5)
 
@@ -305,8 +315,8 @@ describe("HandInPanel", function()
       assert.are.same(cheapestFirst, VisibleNames(), "Buy + Fill / Rep sorts by the cost before rounding")
       components.headers["Fill / Rep"]:Click()
       assert.are.same(cheapestFirst, VisibleNames(), "Fill / Rep sorts by the cost before rounding")
-      assert.are.same({ "125", "1 Frost Protection Potion", "10s 00c", "32c", "40c" }, Cells(FROST_WRIT))
-      assert.are.same({ "75", "200 Crafted Solid Shot", "6s 00c", "32c", "40c" }, Cells(SHOT_WRIT))
+      assert.are.same({ "125", "1 Frost Protection Potion", "10s 00c", "-15c", "-7c" }, Cells(FROST_WRIT))
+      assert.are.same({ "75", "200 Crafted Solid Shot", "6s 00c", "-15c", "-7c" }, Cells(SHOT_WRIT))
     end)
 
     it("dims a writ handed in today and explains when it counts again", function()

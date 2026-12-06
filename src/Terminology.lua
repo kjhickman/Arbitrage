@@ -123,7 +123,7 @@ ns.Terminology.waylaidCrates = {
 ---@type ArbitrageTerm
 ns.Terminology.writReputation = {
   label = "Rep",
-  definition = "The reputation handing in the writ pays your supply faction: 75 for a Journeyman writ, 125 for an Expert one, 200 for an Artisan one. It also pays a Coin Pouch of random coin, which costs here leave out.",
+  definition = "The reputation handing in the writ pays your supply faction: 75 for a Journeyman writ, 125 for an Expert one, 200 for an Artisan one. Their Coin Pouches pay about 35s, 75s, and 1g 50s on average, respectively.",
 }
 
 ---@type ArbitrageTerm
@@ -141,17 +141,17 @@ ns.Terminology.writPrice = {
 ---@type ArbitrageTerm
 ns.Terminology.currentFillPerReputation = {
   label = "Fill / Rep",
-  definition = "What filling a writ you already have costs for each reputation at Current prices, leaving out its Coin Pouch.",
+  definition = "What filling a writ you already have costs for each reputation at Current prices, less the Coin Pouch's average coin. Below zero when the pouch pays for it all.",
 }
 
 ---@type ArbitrageTerm
 ns.Terminology.currentBuyAndFillPerReputation = {
   label = "Buy + Fill / Rep",
-  definition = "What buying the writ and filling it costs for each reputation at Current prices, leaving out its Coin Pouch.",
+  definition = "What buying the writ and filling it costs for each reputation at Current prices, less the Coin Pouch's average coin.",
 }
 
 ---@type ArbitrageTerm
 ns.Terminology.craftsmansWrits = {
   label = "Craftsman's Writs",
-  definition = "Costs are for each reputation, leaving out the Coin Pouch. Right-click a writ to add it to your shopping list.",
+  definition = "Costs are for each reputation, less a Coin Pouch's average coin. Right-click a writ to add it to your shopping list.",
 }

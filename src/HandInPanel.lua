@@ -86,7 +86,10 @@ local VIEWS = {
       buyAndFillPerReward = Terminology.currentBuyAndFillPerReputation,
     },
     RewardLine = function(prices)
-      return ("Hand it in for %d reputation and a Coin Pouch. Each writ counts once a day."):format(prices.reward)
+      return ("Hand it in for %d reputation and a Coin Pouch worth %s on average. Each writ counts once a day."):format(
+        prices.reward,
+        C_CurrencyInfo.GetCoinTextureString(prices.coin, 12)
+      )
     end,
   },
 }

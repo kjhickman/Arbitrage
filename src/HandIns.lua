@@ -8,7 +8,7 @@ ns.HandIns = {}
 ---@field itemID number
 ---@field kind ArbitrageHandInKind
 ---@field reward number
----@field coin number copper counted toward the hand-in's costs
+---@field coin number copper the crate pays or the writ's Coin Pouch pays on average
 ---@field questID number? the daily quest for a writ
 ---@field fills ArbitrageStoredRecipe[] includes the container so the shopping list counts it
 ---@field priced ArbitrageStoredRecipe[] leaves out the container so one nobody lists can still be priced to fill
@@ -33,6 +33,10 @@ ns.HandIns = {}
 -- Handing a crate in also pays coin, 50 copper per Favor in every report on Wowhead: 2s 50c for a
 -- white Apprentice crate, 10s for a green Journeyman one, 15s for a green Expert one.
 local COPPER_PER_FAVOR = 50
+
+-- Coin Pouch payouts vary. Use Wowhead Looter averages in copper for items 284584, 284585, and
+-- 284586 (December 2026).
+local POUCH_COPPER_BY_REPUTATION = { [75] = 3496, [125] = 7498, [200] = 15019 }
 
 ---@type table<number, ArbitrageHandIn>?
 local byItemID
@@ -77,7 +81,7 @@ local function CrateHandIn(itemID, crate)
   }
 end
 
--- Leave out the Coin Pouch because its payout varies.
+-- Every writ in a tier pays the same kind of Coin Pouch.
 ---@param itemID number
 ---@param writ ArbitrageCraftsmansWrit
 ---@return ArbitrageHandIn
@@ -87,7 +91,7 @@ local function WritHandIn(itemID, writ)
     itemID = itemID,
     kind = "writ",
     reward = writ.reputation,
-    coin = 0,
+    coin = assert(POUCH_COPPER_BY_REPUTATION[writ.reputation], "Writ tier needs a Coin Pouch average"),
     questID = writ.questID,
     fills = { fill },
     priced = { priced },
@@ -152,8 +156,7 @@ local function FindFill(handIn, recipeKey)
   end
 end
 
--- One basis's costs for each Favor or reputation, less the coin, so a crate whose coin pays for its
--- whole bundle goes below zero.
+-- Keep negative prices so fills that earn coin sort ahead of fills that cost coin.
 ---@param handIn ArbitrageHandIn
 ---@param plan ArbitrageCraftingCostResult?
 ---@param containerPrice number?
@@ -189,7 +192,7 @@ function ns.HandIns.GetItemIDs(kind)
 end
 
 -- What a crate or writ costs to fill, and to buy and fill, for each Favor or reputation at
--- Typical and Current prices. Subtract the coin a crate pays. Nil for any other item.
+-- Typical and Current prices, less the coin it pays. Nil for any other item.
 ---@param itemID number
 ---@return ArbitrageHandInPrices?
 function ns.HandIns.Price(itemID)

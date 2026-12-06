@@ -145,7 +145,7 @@ describe("HandIns", function()
     assert.are.equal(30, #ns.HandIns.GetItemIDs("crate"))
   end)
 
-  it("prices buying and filling a writ for each reputation, without counting the pouch", function()
+  it("subtracts the Coin Pouch's average from both writ costs and can go below zero", function()
     setfenv(1, environment)
     current[FROST_POTION] = 1250
     current[FROST_WRIT] = 2500
@@ -153,11 +153,11 @@ describe("HandIns", function()
     local prices = assert(ns.HandIns.Price(FROST_WRIT))
     assert.are.equal("writ", prices.kind)
     assert.are.equal(125, prices.reward)
-    assert.are.equal(0, prices.coin)
+    assert.are.equal(7498, prices.coin)
     assert.are.equal(FROST_QUEST, prices.questID)
     assert.are.equal(2500, prices.current.container)
-    assert.are.equal(10, prices.current.fillPerReward)
-    assert.are.equal(30, prices.current.buyAndFillPerReward)
+    assert.are.equal((1250 - 7498) / 125, prices.current.fillPerReward)
+    assert.are.equal((2500 + 1250 - 7498) / 125, prices.current.buyAndFillPerReward)
   end)
 
   it("makes or buys all 200 requested items based on which costs less, even for an unlisted writ", function()
@@ -172,7 +172,7 @@ describe("HandIns", function()
     assert.are.same({ itemID = SHOT, quantity = 200 }, price.material)
     assert.are.equal(2, price.fill.leaves[HEAVY_STONE].quantity)
     assert.is_nil(price.fill.leaves[SHOT])
-    assert.are.equal(4, price.fillPerReward)
+    assert.are.equal((300 - 3496) / 75, price.fillPerReward)
     assert.is_nil(price.container)
     assert.is_nil(price.buyAndFillPerReward)
 
@@ -180,7 +180,7 @@ describe("HandIns", function()
     price = assert(ns.HandIns.Price(SHOT_WRIT)).current
     assert.are.equal(200, price.fill.leaves[SHOT].quantity)
     assert.is_nil(price.fill.leaves[HEAVY_STONE])
-    assert.are.equal(16, price.fillPerReward)
+    assert.are.equal((1200 - 3496) / 75, price.fillPerReward)
   end)
 
   it("gives the shopping list a recipe for the writ itself and the full request", function()
@@ -224,12 +224,18 @@ describe("Hand-in catalogs", function()
     local data = {}
     assert(loadfile("src/CraftsmansWrits.lua"), "loads CraftsmansWrits.lua")("Arbitrage", data)
     assert(loadfile("src/WaylaidCrates.lua"), "loads WaylaidCrates.lua")("Arbitrage", data)
-    local rewards = { [75] = true, [125] = true, [200] = true }
+    local function NoPrice() end
+    data.Crafting = { GetRecipeCosts = NoPrice }
+    data.RollingMarketValue = { Get = NoPrice }
+    data.Database = { GetLatestBuyout = NoPrice }
+    assert(loadfile("src/HandIns.lua"), "loads HandIns.lua")("Arbitrage", data)
+    local pouchCoinByReputation = { [75] = 3496, [125] = 7498, [200] = 15019 }
     local questIDs = {}
     local writCount, crateCount = 0, 0
     for writID, writ in pairs(data.CraftsmansWrits) do
       writCount = writCount + 1
-      assert.is_true(rewards[writ.reputation], "valid reputation for writ " .. writID)
+      local pouchCoin = assert(pouchCoinByReputation[writ.reputation], "Coin Pouch average for writ " .. writID)
+      assert.are.equal(pouchCoin, assert(data.HandIns.Price(writID)).coin, "Coin Pouch for writ " .. writID)
       assert.is_true(writ.quantity > 0 and writ.quantity % 1 == 0, "positive whole quantity for writ " .. writID)
       local questID = writ.questID
       assert.is_true(
