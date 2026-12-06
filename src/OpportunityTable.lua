@@ -31,14 +31,11 @@ local NAME_X = 18
 local SALE_METHOD_WIDTH = 44
 local SKILL_UP_WIDTH = 26
 local MIN_ITEM_WIDTH = 170
--- The same green, yellow, and orange skill-up icons Blizzard uses in the profession recipe list,
--- ranked so the best chance among the crafters wins.
----@type table<ArbitrageSkillUpDifficulty, number>
-local SKILL_UP_RANKS = { easy = 1, medium = 2, optimal = 3 }
+---@type table<ArbitrageSkillUpDifficulty, string>
 local SKILL_UP_ATLASES = {
-  "Professions-Icon-Skill-Low",
-  "Professions-Icon-Skill-Medium",
-  "Professions-Icon-Skill-High",
+  easy = "Professions-Icon-Skill-Low",
+  medium = "Professions-Icon-Skill-Medium",
+  optimal = "Professions-Icon-Skill-High",
 }
 ---@type table<ArbitrageSkillUpDifficulty, string>
 local SKILL_UP_CHANCES = { easy = "Low chance at +", medium = "Chance at +", optimal = "+" }
@@ -178,10 +175,10 @@ local function Columns(withSales, withDisenchant)
     },
     {
       key = "saleRate",
-      label = "Sale Rate",
+      label = Terminology.saleRate.label,
       width = 72,
       unavailable = not withSales,
-      explanation = "Share of this item's auctions that sell across your region, from TradeSkillMaster through Arbitrage Companion. Blank when TradeSkillMaster has none for it.",
+      explanation = Terminology.saleRate.definition .. " Blank when TradeSkillMaster has none for it.",
       format = function(opportunity)
         local saleRate = opportunity.saleRate
         return saleRate and FormatPercent(saleRate)
@@ -317,18 +314,24 @@ end
 
 ---@param row ArbitrageOpportunityRow
 ---@param opportunity ArbitrageCraftOpportunity
-local function PopulateSkillUp(row, opportunity)
-  local best = 0
-  if ns.Config.Get("showOpportunitySkillUpIcons") then
+---@param currentName string?
+local function PopulateSkillUp(row, opportunity, currentName)
+  local bestDifficulty
+  local bestRank = 0
+  if currentName ~= nil and ns.Config.Get("showOpportunitySkillUpIcons") then
     for _, source in ipairs(opportunity.sources) do
       local skillUp = source.skillUp
-      if skillUp then
-        best = math.max(best, SKILL_UP_RANKS[skillUp.difficulty])
+      if skillUp and source.characterName == currentName then
+        local rank = ns.RecipeBook.SKILL_UP_RANKS[skillUp.difficulty] or 0
+        if rank > bestRank then
+          bestRank = rank
+          bestDifficulty = skillUp.difficulty
+        end
       end
     end
   end
 
-  local atlas = opportunity.isUnlearned and ns.OpportunityTable.UNLEARNED_ATLAS or SKILL_UP_ATLASES[best]
+  local atlas = opportunity.isUnlearned and ns.OpportunityTable.UNLEARNED_ATLAS or SKILL_UP_ATLASES[bestDifficulty]
   row.skillUp:SetShown(atlas ~= nil)
   row.itemName:SetWidth(atlas and row.nameWidth - SKILL_UP_WIDTH or row.nameWidth)
   if atlas then
@@ -339,10 +342,11 @@ end
 ---@param row ArbitrageOpportunityRow
 ---@param opportunity ArbitrageCraftOpportunity
 ---@param itemName string
-local function PopulateRow(row, opportunity, itemName)
+---@param currentName string?
+local function PopulateRow(row, opportunity, itemName, currentName)
   local quantitySuffix = opportunity.outputQuantity > 1 and " (x" .. opportunity.outputQuantity .. ")" or ""
   row.itemName:SetText(itemName .. quantitySuffix)
-  PopulateSkillUp(row, opportunity)
+  PopulateSkillUp(row, opportunity, currentName)
   row.saleMethod:SetText(ns.Terminology.saleMethods[opportunity.saleMethod or opportunity.buyoutSaleMethod])
 end
 
@@ -352,6 +356,7 @@ end
 ---@param contextMenu (fun(opportunity: ArbitrageCraftOpportunity, rootDescription: table))? fills a row's right-click menu
 ---@return ArbitrageItemTable
 function ns.OpportunityTable.Create(parent, onSelect, contextMenu)
+  local currentName = ns.Realm.GetCharacterName()
   return ns.ItemTable.Create(parent, {
     itemLabel = "Item",
     minItemWidth = MIN_ITEM_WIDTH,
@@ -362,7 +367,9 @@ function ns.OpportunityTable.Create(parent, onSelect, contextMenu)
     defaultSortKey = "profit",
     initializeRow = InitializeRow,
     layoutItem = LayoutItem,
-    populateRow = PopulateRow,
+    populateRow = function(row, opportunity, itemName)
+      PopulateRow(row, opportunity, itemName, currentName)
+    end,
     addTooltipLines = AddOpportunityTooltipLines,
     replacesItemPricing = true,
     onSelect = onSelect,

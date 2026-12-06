@@ -1507,6 +1507,7 @@ return function()
       end,
     },
     RecipeBook = {
+      SKILL_UP_RANKS = { easy = 1, medium = 2, optimal = 3 },
       GetProfessionNames = function()
         return { "Alchemy", "Blacksmithing" }
       end,
