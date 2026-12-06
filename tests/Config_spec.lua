@@ -11,6 +11,7 @@ describe("Config", function()
   local whatsTrainingRefreshCount
   local opportunityRefreshCount
   local minimapRefreshCount
+  local hasSales
   local ns
 
   before_each(function()
@@ -25,6 +26,7 @@ describe("Config", function()
     whatsTrainingRefreshCount = 0
     opportunityRefreshCount = 0
     minimapRefreshCount = 0
+    hasSales = false
 
     local function NewInitializer(kind, setting, tooltip, options)
       return {
@@ -121,6 +123,11 @@ describe("Config", function()
     ARBITRAGE_CONFIG = "invalid"
 
     ns = {
+      Database = {
+        HasSales = function()
+          return hasSales
+        end,
+      },
       OpportunityPanel = {
         Refresh = function()
           opportunityRefreshCount = opportunityRefreshCount + 1
@@ -185,6 +192,10 @@ describe("Config", function()
     assert.is_nil(ARBITRAGE_CONFIG.minimumProfit, "removes the retired Opportunities profit threshold")
     assert(ARBITRAGE_CONFIG.minimumCurrentProfit == 0, "adds the Current minimum at Show all crafts")
     assert(ARBITRAGE_CONFIG.minimumTypicalProfit == 0, "adds the Typical minimum at Show all crafts")
+    assert.are.same(
+      { 0, 0, "" },
+      { ARBITRAGE_CONFIG.minimumRoi, ARBITRAGE_CONFIG.minimumSaleRate, ARBITRAGE_CONFIG.minimumSkillUp }
+    )
     assert(ARBITRAGE_CONFIG.craftingWindowMinimumProfit == 1, "falls back to the default crafting-window threshold")
     assert(ARBITRAGE_CONFIG.opportunityProfession == "", "adds the any-profession default")
     assert(ARBITRAGE_CONFIG.opportunityCrafter == "", "adds the any-crafter default")
@@ -350,6 +361,44 @@ describe("Config", function()
     ARBITRAGE_CONFIG = { minimumCurrentProfit = 1234, minimumTypicalProfit = 1, craftingWindowMinimumProfit = 500 }
     ns.Config.Init()
     assert.are.same({ 0, 1, 500 }, Thresholds())
+  end)
+
+  it("keeps valid filter presets and resets invalid presets even without sales data", function()
+    setfenv(1, environment)
+    ARBITRAGE_CONFIG = { minimumRoi = 500, minimumSaleRate = 50, minimumSkillUp = "optimal" }
+    ns.Config.Init()
+    assert.are.equal(500, ns.Config.Get("minimumRoi"))
+    assert.are.equal(50, ARBITRAGE_CONFIG.minimumSaleRate)
+    assert.are.equal("optimal", ns.Config.Get("minimumSkillUp"))
+
+    ARBITRAGE_CONFIG = { minimumRoi = 7, minimumSaleRate = 7, minimumSkillUp = "gray" }
+    ns.Config.Init()
+    assert.are.equal(0, ns.Config.Get("minimumRoi"))
+    assert.are.equal(0, ARBITRAGE_CONFIG.minimumSaleRate)
+    assert.are.equal("", ns.Config.Get("minimumSkillUp"))
+  end)
+
+  it("ignores but preserves the saved minimum sale rate while sales data is unavailable", function()
+    setfenv(1, environment)
+    ARBITRAGE_CONFIG = { minimumRoi = 20, minimumSaleRate = 10 }
+    ns.Config.Init()
+    assert.is_true(ns.Config.IsAvailable("minimumRoi"))
+    assert.are.equal(20, ns.Config.Get("minimumRoi"))
+    assert.is_false(ns.Config.IsAvailable("minimumSaleRate"))
+    assert.are.equal(0, ns.Config.Get("minimumSaleRate"))
+    assert.is_true(ns.Config.IsDefault("minimumSaleRate"))
+
+    ns.Config.Reset("minimumSaleRate")
+    assert.are.equal(10, ARBITRAGE_CONFIG.minimumSaleRate)
+
+    hasSales = true
+    assert.is_true(ns.Config.IsAvailable("minimumSaleRate"))
+    assert.are.equal(10, ns.Config.Get("minimumSaleRate"))
+    assert.is_false(ns.Config.IsDefault("minimumSaleRate"))
+
+    ns.Config.Reset("minimumSaleRate")
+    assert.are.equal(0, ARBITRAGE_CONFIG.minimumSaleRate)
+    assert.is_true(ns.Config.IsDefault("minimumSaleRate"))
   end)
 
   describe("the options panel", function()

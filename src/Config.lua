@@ -21,8 +21,11 @@ ns.Config = {}
 ---@field showUncertainOpportunities boolean
 ---@field minimumCurrentProfit number copper; Opportunities threshold for Current Profit; zero leaves it unchecked
 ---@field minimumTypicalProfit number copper; Opportunities threshold for Typical Profit; zero leaves it unchecked
+---@field minimumRoi number whole percent of craft cost each side must earn as profit; zero leaves it unchecked
+---@field minimumSaleRate number whole percent of an item's auctions that must sell; zero leaves it unchecked
 ---@field opportunityProfession string empty for every profession
 ---@field opportunityCrafter string empty for every character, or ns.Config.CURRENT_CHARACTER
+---@field minimumSkillUp ""|ArbitrageSkillUpDifficulty the easiest skill-up a craft may give; empty for any craft
 ---@field opportunitySaleMethod ""|ArbitrageSaleMethod empty for any
 ---@field opportunityRecipes "known"|"all"|"unlearned" crafts a character knows, crafts no character knows that one could learn, or both
 ---@field databaseFilters table ArbitrageDatabaseFilterState, whose shape DatabaseFilters checks
@@ -59,8 +62,11 @@ local defaults = {
   showUncertainOpportunities = true,
   minimumCurrentProfit = 0,
   minimumTypicalProfit = 0,
+  minimumRoi = 0,
+  minimumSaleRate = 0,
   opportunityProfession = "",
   opportunityCrafter = "",
+  minimumSkillUp = "",
   opportunitySaleMethod = "",
   opportunityRecipes = "known",
   -- Shared by every config that lacks saved filters, so it is never changed in place;
@@ -79,51 +85,58 @@ local defaults = {
 
 local optionsCategory
 
-local DETAIL_MODES = {
-  compact = true,
-  shift = true,
-  always = true,
-}
-
-local SALE_METHODS = {
-  [""] = true,
-  auction = true,
-  vendor = true,
-  disenchant = true,
-}
-
-local RECIPE_FILTERS = { known = true, all = true, unlearned = true }
-
 -- Copper, on a 1-2-5 scale from two silver to a hundred gold, below which zero lists every
 -- craft and one asks only that it turns a profit. Presets rather than a slider because a linear
 -- slider cannot offer silver-sized thresholds and a useful ceiling at once.
 ns.Config.MINIMUM_PROFIT_CHOICES =
   { 0, 1, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000 }
-local MINIMUM_PROFIT_LABELS = { [0] = "Show all crafts", [1] = "Any profit" }
+local MINIMUM_PROFIT_LABELS = { [0] = ns.Terminology.showAllCrafts, [1] = ns.Terminology.anyProfit }
+
+ns.Config.MINIMUM_ROI_CHOICES = { 0, 5, 10, 20, 50, 100, 200, 500 }
+ns.Config.MINIMUM_SALE_RATE_CHOICES = { 0, 1, 2, 5, 10, 20, 50 }
+
+---@type (""|ArbitrageSkillUpDifficulty)[]
+ns.Config.MINIMUM_SKILL_UP_CHOICES = { "", "easy", "medium", "optimal" }
 
 -- The crafter filter value that follows whichever character is logged in; never a character name.
 ns.Config.CURRENT_CHARACTER = "@current"
-
-local MINIMUM_PROFIT_VALUES = {}
-for _, copper in ipairs(ns.Config.MINIMUM_PROFIT_CHOICES) do
-  MINIMUM_PROFIT_VALUES[copper] = true
-end
-
-local MINIMUM_PROFIT_KEYS = {
-  craftingWindowMinimumProfit = true,
-  minimumCurrentProfit = true,
-  minimumTypicalProfit = true,
-}
 
 -- Milliseconds a scan may work each frame while it reads and prices auctions, and the Database tab
 -- while it reads the price database. More finishes sooner and lowers the frame rate until it does.
 local SCAN_WORK_BUDGET_CHOICES = { 4, 6, 8, 10, 12, 16, 20 }
 local SCAN_WORK_BUDGET_LABELS = { [4] = "4 ms (smoothest)", [10] = "10 ms (default)", [20] = "20 ms (fastest)" }
 
-local SCAN_WORK_BUDGET_VALUES = {}
-for _, milliseconds in ipairs(SCAN_WORK_BUDGET_CHOICES) do
-  SCAN_WORK_BUDGET_VALUES[milliseconds] = true
+---@param list (number|string)[]
+---@return table<number|string, true>
+local function ToSet(list)
+  local allowed = {}
+  for _, value in ipairs(list) do
+    allowed[value] = true
+  end
+  return allowed
 end
+
+local MINIMUM_PROFIT_VALUES = ToSet(ns.Config.MINIMUM_PROFIT_CHOICES)
+---@type table<string, table<number|string, true>>
+local ALLOWED = {
+  tooltipDetails = ToSet({ "compact", "shift", "always" }),
+  opportunitySaleMethod = ToSet({ "", "auction", "vendor", "disenchant" }),
+  opportunityRecipes = ToSet({ "known", "all", "unlearned" }),
+  craftingWindowMinimumProfit = MINIMUM_PROFIT_VALUES,
+  minimumCurrentProfit = MINIMUM_PROFIT_VALUES,
+  minimumTypicalProfit = MINIMUM_PROFIT_VALUES,
+  minimumRoi = ToSet(ns.Config.MINIMUM_ROI_CHOICES),
+  minimumSaleRate = ToSet(ns.Config.MINIMUM_SALE_RATE_CHOICES),
+  minimumSkillUp = ToSet(ns.Config.MINIMUM_SKILL_UP_CHOICES),
+  scanWorkBudget = ToSet(SCAN_WORK_BUDGET_CHOICES),
+}
+
+---@type table<string, fun(): boolean>
+local REQUIREMENTS = {
+  minimumSaleRate = function()
+    return ns.Database.HasSales()
+  end,
+}
 
 function ns.Config.Init()
   if type(ARBITRAGE_CONFIG) ~= "table" then
@@ -139,14 +152,8 @@ function ns.Config.Init()
   ARBITRAGE_CONFIG.minimumProfit = nil
 
   for key, value in pairs(defaults) do
-    if
-      type(ARBITRAGE_CONFIG[key]) ~= type(value)
-      or (key == "tooltipDetails" and not DETAIL_MODES[ARBITRAGE_CONFIG[key]])
-      or (key == "opportunitySaleMethod" and not SALE_METHODS[ARBITRAGE_CONFIG[key]])
-      or (key == "opportunityRecipes" and not RECIPE_FILTERS[ARBITRAGE_CONFIG[key]])
-      or (MINIMUM_PROFIT_KEYS[key] and not MINIMUM_PROFIT_VALUES[ARBITRAGE_CONFIG[key]])
-      or (key == "scanWorkBudget" and not SCAN_WORK_BUDGET_VALUES[ARBITRAGE_CONFIG[key]])
-    then
+    local saved, allowed = ARBITRAGE_CONFIG[key], ALLOWED[key]
+    if type(saved) ~= type(value) or (allowed and not allowed[saved]) then
       ARBITRAGE_CONFIG[key] = value
     end
   end
@@ -170,12 +177,22 @@ function ns.Config.Init()
 end
 
 ---@param key keyof ArbitrageConfig
+---@return boolean
+function ns.Config.IsAvailable(key)
+  local requirement = REQUIREMENTS[key]
+  return requirement == nil or requirement()
+end
+
+---@param key keyof ArbitrageConfig
 ---@return boolean|string|number|table
 function ns.Config.Get(key)
+  if not ns.Config.IsAvailable(key) then
+    return defaults[key]
+  end
   return config[key]
 end
 
----@alias ArbitrageOpportunityFilterKey "minimumCurrentProfit"|"minimumTypicalProfit"|"showUncertainOpportunities"|"opportunityProfession"|"opportunityCrafter"|"opportunitySaleMethod"|"opportunityRecipes"
+---@alias ArbitrageOpportunityFilterKey "minimumCurrentProfit"|"minimumTypicalProfit"|"minimumRoi"|"minimumSaleRate"|"showUncertainOpportunities"|"opportunityProfession"|"opportunityCrafter"|"minimumSkillUp"|"opportunitySaleMethod"|"opportunityRecipes"
 
 ---@alias ArbitrageColumnLayoutKey "opportunityColumns"|"databaseColumns"|"crateColumns"|"writColumns"
 
@@ -188,12 +205,14 @@ end
 ---@param key ArbitrageOpportunityFilterKey
 ---@return boolean
 function ns.Config.IsDefault(key)
-  return config[key] == defaults[key]
+  return ns.Config.Get(key) == defaults[key]
 end
 
 ---@param key ArbitrageOpportunityFilterKey
 function ns.Config.Reset(key)
-  config[key] = defaults[key]
+  if ns.Config.IsAvailable(key) then
+    config[key] = defaults[key]
+  end
 end
 
 -- The crafting window's settings cover What's Training's tab in the professions window too.
