@@ -9,6 +9,7 @@ ns.HandIns = {}
 ---@field kind ArbitrageHandInKind
 ---@field reward number
 ---@field coin number copper counted toward the hand-in's costs
+---@field questID number? the daily quest for a writ
 ---@field fills ArbitrageStoredRecipe[] includes the container so the shopping list counts it
 ---@field priced ArbitrageStoredRecipe[] leaves out the container so one nobody lists can still be priced to fill
 
@@ -25,6 +26,7 @@ ns.HandIns = {}
 ---@field kind ArbitrageHandInKind
 ---@field reward number
 ---@field coin number
+---@field questID number?
 ---@field typical ArbitrageHandInPrice
 ---@field current ArbitrageHandInPrice
 
@@ -86,6 +88,7 @@ local function WritHandIn(itemID, writ)
     kind = "writ",
     reward = writ.reputation,
     coin = 0,
+    questID = writ.questID,
     fills = { fill },
     priced = { priced },
   }
@@ -201,6 +204,7 @@ function ns.HandIns.Price(itemID)
     kind = handIn.kind,
     reward = handIn.reward,
     coin = handIn.coin,
+    questID = handIn.questID,
     typical = PriceWith(handIn, typicalPlan, typical and typical.value, typical and typical.reasons),
     current = PriceWith(handIn, currentPlan, ns.Database.GetLatestBuyout(itemID)),
   }

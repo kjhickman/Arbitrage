@@ -732,6 +732,13 @@ function Client.Install(options)
   -- The menu the shopping list adds to on Blizzard's Buy tab, which the benchmark never opens.
   Menu = { ModifyMenu = Noop }
 
+  -- The benchmark opens Writs before this character has handed any in.
+  C_QuestLog = {
+    IsQuestFlaggedCompleted = function()
+      return false
+    end,
+  }
+
   C_Item = {
     DoesItemExistByID = function()
       return true

@@ -4,6 +4,7 @@ describe("HandIns", function()
   -- Apprentice Fabrics: 10 Favor, filled by 2 Cured Light Hide or 20 Bolt of Linen Cloth.
   local FABRICS, CURED_LIGHT_HIDE, LINEN_BOLT, LIGHT_HIDE = 248702, 4231, 2996, 783
   local SHOT_WRIT, FROST_WRIT, SHOT, FROST_POTION, HEAVY_STONE = 264037, 264056, 8069, 6050, 2838
+  local SHOT_QUEST, FROST_QUEST = 94237, 94256
 
   local environment
   local ns, recipes, typical, typicalReasons, current
@@ -37,8 +38,8 @@ describe("HandIns", function()
     assert(loadfile("src/Crafting.lua"), "loads Crafting.lua")("Arbitrage", ns)
     assert(loadfile("src/WaylaidCrates.lua"), "loads WaylaidCrates.lua")("Arbitrage", ns)
     ns.CraftsmansWrits = {
-      [FROST_WRIT] = { reputation = 125, itemID = FROST_POTION, quantity = 1 },
-      [SHOT_WRIT] = { reputation = 75, itemID = SHOT, quantity = 200 },
+      [FROST_WRIT] = { reputation = 125, itemID = FROST_POTION, quantity = 1, questID = FROST_QUEST },
+      [SHOT_WRIT] = { reputation = 75, itemID = SHOT, quantity = 200, questID = SHOT_QUEST },
     }
     assert(loadfile("src/HandIns.lua"), "loads HandIns.lua")("Arbitrage", ns)
   end)
@@ -51,6 +52,7 @@ describe("HandIns", function()
 
     local prices = assert(ns.HandIns.Price(FABRICS))
     assert.are.equal(500, prices.coin)
+    assert.is_nil(prices.questID)
     local price = prices.typical
     assert.are.equal("waylaid:" .. FABRICS .. ":" .. CURED_LIGHT_HIDE, price.fill.recipeKey)
     assert.are.equal(2, price.fill.leaves[CURED_LIGHT_HIDE].quantity)
@@ -152,6 +154,7 @@ describe("HandIns", function()
     assert.are.equal("writ", prices.kind)
     assert.are.equal(125, prices.reward)
     assert.are.equal(0, prices.coin)
+    assert.are.equal(FROST_QUEST, prices.questID)
     assert.are.equal(2500, prices.current.container)
     assert.are.equal(10, prices.current.fillPerReward)
     assert.are.equal(30, prices.current.buyAndFillPerReward)
@@ -217,16 +220,24 @@ describe("HandIns", function()
 end)
 
 describe("Hand-in catalogs", function()
-  it("defines 150 writs with valid requests and 30 crates", function()
+  it("defines 150 writs with valid requests and distinct daily quests, and 30 crates", function()
     local data = {}
     assert(loadfile("src/CraftsmansWrits.lua"), "loads CraftsmansWrits.lua")("Arbitrage", data)
     assert(loadfile("src/WaylaidCrates.lua"), "loads WaylaidCrates.lua")("Arbitrage", data)
     local rewards = { [75] = true, [125] = true, [200] = true }
+    local questIDs = {}
     local writCount, crateCount = 0, 0
     for writID, writ in pairs(data.CraftsmansWrits) do
       writCount = writCount + 1
       assert.is_true(rewards[writ.reputation], "valid reputation for writ " .. writID)
       assert.is_true(writ.quantity > 0 and writ.quantity % 1 == 0, "positive whole quantity for writ " .. writID)
+      local questID = writ.questID
+      assert.is_true(
+        type(questID) == "number" and questID > 0 and questID % 1 == 0,
+        "valid quest ID for writ " .. writID
+      )
+      assert.is_nil(questIDs[questID], "unique quest ID for writ " .. writID)
+      questIDs[questID] = true
       assert.are_not.equal(writID, writ.itemID, "a writ doesn't ask for itself")
       assert.is_nil(data.WaylaidCrates[writID], "a writ isn't also a crate")
     end

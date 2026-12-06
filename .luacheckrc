@@ -19,6 +19,7 @@ read_globals = {
   "C_Item",
   "C_Map",
   "C_MerchantFrame",
+  "C_QuestLog",
   "C_TooltipInfo",
   "C_Timer",
   "C_TradeSkillUI",

@@ -37,6 +37,7 @@ return function()
       points = {},
       scripts = {},
       frameLevel = 1,
+      alpha = 1,
     }
 
     function region:SetScript(scriptName, callback)
@@ -1063,6 +1064,15 @@ return function()
     end,
   }
 
+  -- Tests can hand in a writ or let the day reset without the game running.
+  local completedQuests = {}
+  C_QuestLog = {
+    IsQuestFlaggedCompleted = function(questID)
+      assert(type(questID) == "number", "the quest log needs a quest ID")
+      return completedQuests[questID] == true
+    end,
+  }
+
   GameTooltip = {
     SetOwner = function(self, owner, anchor)
       self.owner = owner
@@ -1802,6 +1812,7 @@ return function()
     vendorPrices = vendorPrices,
     disenchantValues = disenchantValues,
     handIns = handIns,
+    completedQuests = completedQuests,
     fillRecipes = fillRecipes,
     GetHandInPriceCalls = function(kind)
       return handInPriceCalls[kind] or 0

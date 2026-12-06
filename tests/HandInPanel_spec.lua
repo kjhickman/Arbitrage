@@ -5,6 +5,7 @@ describe("HandInPanel", function()
   local INGOTS, FABRICS, ORE, CURIOSITIES = 248703, 248702, 248683, 248685
   local BRONZE_BAR, CURED_LIGHT_HIDE, COPPER_ORE = 2841, 4231, 2770
   local SHOT_WRIT, FROST_WRIT, SHOT, FROST_POTION = 264037, 264056, 8069, 6050
+  local SHOT_QUEST, FROST_QUEST = 94237, 94256
   local environment
   local harness
   local content
@@ -58,9 +59,10 @@ describe("HandInPanel", function()
     }
   end
 
-  local function AddWrit(itemID, name, rep, current)
+  local function AddWrit(itemID, questID, name, rep, current)
     harness.itemInfo[itemID] = { "Craftsman's Writ: " .. name, "item:" .. itemID, 1, 1, 1, "", "", 20, "", itemID, 0 }
-    harness.handIns[itemID] = { kind = "writ", reward = rep, coin = 0, current = current, typical = Unpriced() }
+    harness.handIns[itemID] =
+      { kind = "writ", questID = questID, reward = rep, coin = 0, current = current, typical = Unpriced() }
   end
 
   local function OpenTab(index)
@@ -155,6 +157,18 @@ describe("HandInPanel", function()
     assert.are.equal(12, harness.GetHandInPriceCalls("crate"), "catches up as it shows")
   end)
 
+  it("keeps crates at full opacity after a quest turn-in", function()
+    setfenv(1, environment)
+    OpenTab(4)
+    harness.completedQuests[SHOT_QUEST] = true
+    harness.FireEvent("QUEST_TURNED_IN", SHOT_QUEST, 0, 0)
+    harness.RunAllTimers()
+
+    for _, itemID in ipairs({ INGOTS, FABRICS, ORE, CURIOSITIES }) do
+      assert.are.equal(1, FindRow(itemID).alpha)
+    end
+  end)
+
   it("adds filling a crate with its cheapest bundle to the shopping list from its menu", function()
     setfenv(1, environment)
     for key, crateID, materialID, quantity in
@@ -246,8 +260,14 @@ describe("HandInPanel", function()
       setfenv(1, environment)
       harness.itemInfo[SHOT] = { "Crafted Solid Shot", "item:8069", 1, 1, 1, "", "", 200, "", 8069, 0 }
       harness.itemInfo[FROST_POTION] = { "Frost Protection Potion", "item:6050", 1, 1, 1, "", "", 20, "", 6050, 0 }
-      AddWrit(SHOT_WRIT, "Crafted Solid Shot", 75, Filled("writ:264037", 75, 0, SHOT, 200, 12, 600))
-      AddWrit(FROST_WRIT, "Frost Protection Potion", 125, Filled("writ:264056", 125, 0, FROST_POTION, 1, 1250, 2500))
+      AddWrit(SHOT_WRIT, SHOT_QUEST, "Crafted Solid Shot", 75, Filled("writ:264037", 75, 0, SHOT, 200, 12, 600))
+      AddWrit(
+        FROST_WRIT,
+        FROST_QUEST,
+        "Frost Protection Potion",
+        125,
+        Filled("writ:264056", 125, 0, FROST_POTION, 1, 1250, 2500)
+      )
     end)
 
     it("shows reputation and ranks writs by the cost to buy and fill each one per reputation", function()
@@ -272,7 +292,13 @@ describe("HandInPanel", function()
 
     it("ranks writs by exact costs when both columns show the same whole copper", function()
       setfenv(1, environment)
-      AddWrit(FROST_WRIT, "Frost Protection Potion", 125, Filled("writ:264056", 125, 0, FROST_POTION, 1, 3970, 1000))
+      AddWrit(
+        FROST_WRIT,
+        FROST_QUEST,
+        "Frost Protection Potion",
+        125,
+        Filled("writ:264056", 125, 0, FROST_POTION, 1, 3970, 1000)
+      )
       OpenTab(5)
 
       local cheapestFirst = { "Frost Protection Potion", "Crafted Solid Shot" }
@@ -283,7 +309,66 @@ describe("HandInPanel", function()
       assert.are.same({ "75", "200 Crafted Solid Shot", "6s 00c", "32c", "40c" }, Cells(SHOT_WRIT))
     end)
 
-    it("adds the writ and its full request to the shopping list on right-click", function()
+    it("dims a writ handed in today and explains when it counts again", function()
+      setfenv(1, environment)
+      harness.completedQuests[FROST_QUEST] = true
+      OpenTab(5)
+
+      local frost = FindRow(FROST_WRIT)
+      assert.is_true(frost.alpha > 0 and frost.alpha < 1)
+      assert.are.equal(1, FindRow(SHOT_WRIT).alpha)
+      assert.are.same({ "Frost Protection Potion", "Crafted Solid Shot" }, VisibleNames())
+
+      frost.scripts.OnEnter(frost)
+      assert.is_true(Contains(harness.tooltipLines, "You handed this in today. It counts again after the daily reset."))
+    end)
+
+    it("dims a writ turned in while the tab is open without checking prices again", function()
+      setfenv(1, environment)
+      OpenTab(5)
+      assert.are.equal(1, FindRow(FROST_WRIT).alpha)
+      local priceCalls = harness.GetHandInPriceCalls("writ")
+
+      harness.completedQuests[FROST_QUEST] = true
+      harness.FireEvent("QUEST_TURNED_IN", FROST_QUEST, 0, 0)
+      harness.RunAllTimers()
+
+      local frost = FindRow(FROST_WRIT)
+      assert.is_true(frost.alpha > 0 and frost.alpha < 1)
+      assert.are.equal(1, FindRow(SHOT_WRIT).alpha)
+      assert.are.equal(priceCalls, harness.GetHandInPriceCalls("writ"))
+    end)
+
+    it("restores full opacity when scrolling reuses a dimmed row for another writ", function()
+      setfenv(1, environment)
+      harness.completedQuests[FROST_QUEST] = true
+      OpenTab(5)
+      local reused = FindRow(FROST_WRIT)
+      assert.is_true(reused.alpha > 0 and reused.alpha < 1)
+
+      components.scrollBox:SetScrollOffset(1)
+
+      assert.are.equal(reused, FindRow(SHOT_WRIT))
+      assert.are.equal(1, reused.alpha)
+    end)
+
+    it("checks for turn-ins when reopened and stops listening while hidden", function()
+      setfenv(1, environment)
+      OpenTab(5)
+      local tabs = environment.ArbitrageWindow.Tabs
+      tabs[1]:Click()
+      harness.RunAllTimers()
+
+      harness.completedQuests[FROST_QUEST] = true
+      harness.FireEvent("QUEST_TURNED_IN", FROST_QUEST, 0, 0)
+      assert.are.equal(0, #harness.timers)
+
+      tabs[5]:Click()
+      local frost = FindRow(FROST_WRIT)
+      assert.is_true(frost.alpha > 0 and frost.alpha < 1)
+    end)
+
+    it("adds a writ and its full request to the shopping list even after handing it in today", function()
       setfenv(1, environment)
       local key = "writ:264037"
       harness.fillRecipes[key] = {
@@ -293,6 +378,7 @@ describe("HandInPanel", function()
         reagents = { { itemID = SHOT_WRIT, quantity = 1 }, { itemID = SHOT, quantity = 200 } },
       }
       harness.ownedItems[SHOT_WRIT] = 1
+      harness.completedQuests[SHOT_QUEST] = true
       OpenTab(5)
 
       FindRow(SHOT_WRIT):Click("RightButton")

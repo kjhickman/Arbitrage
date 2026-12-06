@@ -6,6 +6,7 @@ ns.HandInPanel = {}
 ---@class ArbitrageHandInRow : ArbitrageItemTableItem
 ---@field prices ArbitrageHandInPrices
 ---@field reward number
+---@field isDoneToday boolean
 ---@field fill string? what fills it, such as "10 Bronze Bar"
 ---@field fillName string? the material's name in lowercase, which the column sorts by
 ---@field container number?
@@ -39,6 +40,9 @@ ns.HandInPanel = {}
 local FormatMoney = ns.ItemTable.FormatMoney
 local FormatQuantity = ns.ItemTable.FormatQuantity
 local Terminology = ns.Terminology
+
+-- Writs handed in today stay readable for anyone shopping ahead for tomorrow.
+local DONE_WRIT_ALPHA = 0.4
 
 -- What each tab says. Every crate's or writ's name starts with its prefix, which the table leaves
 -- out to make room.
@@ -196,7 +200,7 @@ local function FillPrice(prices)
   return prices.current.fill and prices.current or prices.typical
 end
 
--- A name can change what the row shows without changing its price.
+-- A material name or a writ turn-in can change what a row shows without changing its price.
 ---@param kind ArbitrageHandInKind
 ---@param pricesByItemID table<number, ArbitrageHandInPrices>
 ---@return ArbitrageHandInRow[]
@@ -211,6 +215,7 @@ local function BuildRows(kind, pricesByItemID)
       itemID = itemID,
       prices = prices,
       reward = prices.reward,
+      isDoneToday = prices.questID ~= nil and C_QuestLog.IsQuestFlaggedCompleted(prices.questID),
       fill = material and FormatQuantity(material.quantity) .. " " .. name,
       fillName = name and strlower(name),
       container = current.container,
@@ -247,14 +252,17 @@ function ns.HandInPanel.Refresh()
   end
 end
 
+-- A row that used to show a writ handed in today may now show one that still counts.
 ---@param prefix string
 ---@param row ArbitrageItemTableRow
+---@param item ArbitrageHandInRow
 ---@param itemName string
-local function PopulateRow(prefix, row, itemName)
+local function PopulateRow(prefix, row, item, itemName)
   if itemName:sub(1, #prefix) == prefix then
     itemName = itemName:sub(#prefix + 1)
   end
   row.itemName:SetText(itemName)
+  row:SetAlpha(item.isDoneToday and DONE_WRIT_ALPHA or 1)
 end
 
 -- What handing it in pays, then what filling it takes, bought or made.
@@ -265,6 +273,9 @@ local function AddTooltipLines(view, row)
   local Coins = C_CurrencyInfo.GetCoinTextureString
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(view.RewardLine(prices), 1, 1, 1, true)
+  if row.isDoneToday then
+    GameTooltip:AddLine("You handed this in today. It counts again after the daily reset.", nil, nil, nil, true)
+  end
 
   local price = FillPrice(prices)
   local plan, material = price.fill, price.material
@@ -310,8 +321,8 @@ local function ContextMenu(row, rootDescription)
     :SetEnabled(recipeKey ~= nil)
 end
 
--- The player might leave the tab between the name loading and the redraw.
-local function RedrawNames()
+-- The player might leave the tab before the redraw.
+local function RedrawRows()
   redrawPending = false
   for _, entry in pairs(entries) do
     if entry.panel:IsVisible() and entry.pricesByItemID then
@@ -320,7 +331,15 @@ local function RedrawNames()
   end
 end
 
--- Several names can arrive in one frame, so redraw Fill With once for the batch.
+-- Several material names can arrive in one frame. Redraw once for the batch.
+local function QueueRedraw()
+  if not redrawPending then
+    redrawPending = true
+    C_Timer.After(0, RedrawRows)
+  end
+end
+
+-- A loaded material name can change how Fill With sorts.
 ---@param entry ArbitrageHandInPanelEntry
 ---@param itemID number
 ---@param success boolean
@@ -330,15 +349,13 @@ local function OnItemInfo(entry, itemID, success)
     return
   end
   requestedNames[itemID] = nil
-  if not redrawPending then
-    redrawPending = true
-    C_Timer.After(0, RedrawNames)
-  end
+  QueueRedraw()
 end
 
 local handlers = {
   GET_ITEM_INFO_RECEIVED = OnItemInfo,
   ITEM_DATA_LOAD_RESULT = OnItemInfo,
+  QUEST_TURNED_IN = QueueRedraw,
 }
 
 ---@param panel Frame
@@ -365,8 +382,8 @@ function ns.HandInPanel.Create(panel, controlsParent, kind)
     columns = Columns(view.terms),
     layoutKey = view.layoutKey,
     defaultSortKey = "buyAndFillPerReward",
-    populateRow = function(row, _, itemName)
-      PopulateRow(view.namePrefix, row, itemName)
+    populateRow = function(row, item, itemName)
+      PopulateRow(view.namePrefix, row, item, itemName)
     end,
     addTooltipLines = function(row)
       AddTooltipLines(view, row)
@@ -379,7 +396,7 @@ function ns.HandInPanel.Create(panel, controlsParent, kind)
   local entry = { kind = kind, view = view, panel = panel, table = itemTable }
   entries[kind] = entry
 
-  -- Item names only matter while the tab shows, and it draws every row as it shows.
+  -- Material names and today's turn-ins only matter while the tab shows.
   local events = CreateFrame("Frame")
   events:SetScript("OnEvent", function(_, event, ...)
     handlers[event](entry, ...)
