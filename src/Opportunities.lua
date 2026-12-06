@@ -55,7 +55,16 @@ ns.Opportunities = {}
 -- The faction Auction House cut, shared with every other place that prices an Auction House sale;
 -- neutral Auction Houses are not supported.
 ns.Opportunities.AUCTION_HOUSE_CUT_RATE = 0.05
+local SKILL_UP_RANKS = ns.RecipeBook.SKILL_UP_RANKS
 local requestedItems = {}
+
+---@class ArbitrageSourceFilter
+---@field profession string empty for any
+---@field crafter string empty for any; already resolved from CURRENT_CHARACTER
+---@field skillUpRank number zero for any; otherwise the minimum skill-up rank
+
+---@type ArbitrageSourceFilter
+local ANY_SOURCE = { profession = "", crafter = "", skillUpRank = 0 }
 
 ---@param value number
 ---@return number
@@ -140,7 +149,7 @@ end
 ---@param recipes ArbitrageStoredRecipe[]? priced instead of the recipe book's, which still make the materials
 ---@param recipeKeys table<string, true>? without recipes, the recipe book's to choose from; nil for any
 ---@param unlearned boolean? no character has learned the recipes; the output's sources could
----@return ArbitrageCraftOpportunity?
+---@return ArbitrageCraftOpportunity?, boolean? hasNonAuctionSale even when the recipe has no cost at that price
 local function BuildOpportunity(output, recipes, recipeKeys, unlearned)
   local itemID = output.outputItemID
   if ns.Database.IsIgnoredItem(itemID) then
@@ -249,7 +258,7 @@ local function BuildOpportunity(output, recipes, recipeKeys, unlearned)
     end
   end
 
-  return opportunity
+  return opportunity, saleMethod ~= "auction" or buyoutSaleMethod ~= "auction"
 end
 
 ---@param itemID number
@@ -263,28 +272,28 @@ function ns.Opportunities.HandleItemInfoReceived(itemID, success)
   return success
 end
 
--- The profession and crafter must both belong to the same source.
 ---@param source ArbitrageRecipeSource
----@param profession string empty for any
----@param crafter string empty for any
+---@param sourceFilter ArbitrageSourceFilter
 ---@return boolean
-local function MatchesSource(source, profession, crafter)
-  return (profession == "" or source.professionName == profession)
-    and (crafter == "" or source.characterName == crafter)
+local function MatchesSource(source, sourceFilter)
+  local skillUp = source.skillUp
+  return (sourceFilter.profession == "" or source.professionName == sourceFilter.profession)
+    and (sourceFilter.crafter == "" or source.characterName == sourceFilter.crafter)
+    and (
+      sourceFilter.skillUpRank == 0
+      or (skillUp ~= nil and (SKILL_UP_RANKS[skillUp.difficulty] or 0) >= sourceFilter.skillUpRank)
+    )
 end
 
--- The cheapest recipe overall can belong to another character, so this prices the best one the
--- chosen crafter or profession has instead; nil when none of them makes the item.
 ---@param output ArbitrageCraftableOutput
----@param profession string empty for any
----@param crafter string empty for any
+---@param sourceFilter ArbitrageSourceFilter
 ---@param unlearned boolean the output's sources could learn its recipes rather than know them
----@return ArbitrageCraftOpportunity?
-local function BuildEligibleOpportunity(output, profession, crafter, unlearned)
+---@return ArbitrageCraftOpportunity?, boolean?
+local function BuildEligibleOpportunity(output, sourceFilter, unlearned)
   local sources = {}
   local recipeKeys = {}
   for _, source in ipairs(output.sources) do
-    if MatchesSource(source, profession, crafter) then
+    if MatchesSource(source, sourceFilter) then
       sources[#sources + 1] = source
       recipeKeys[source.recipeKey] = true
     end
@@ -303,7 +312,39 @@ local function BuildEligibleOpportunity(output, profession, crafter, unlearned)
       recipes[#recipes + 1] = recipe
     end
   end
-  return #recipes > 0 and BuildOpportunity(eligible, recipes, nil, true) or nil
+  if #recipes > 0 then
+    return BuildOpportunity(eligible, recipes, nil, true)
+  end
+  return nil
+end
+
+---@param profit number copper
+---@param craftCost number copper
+---@param minimumRoi number whole percent; zero for none
+---@return boolean
+local function MeetsRoi(profit, craftCost, minimumRoi)
+  if minimumRoi <= 0 then
+    return true
+  end
+  if craftCost <= 0 then
+    return profit > 0
+  end
+  return profit * 100 >= minimumRoi * craftCost
+end
+
+---@param saleRate number? 0..1
+---@param minimumSaleRate number whole percent; zero for none
+---@return boolean
+local function SellsOftenEnough(saleRate, minimumSaleRate)
+  return minimumSaleRate <= 0 or (saleRate ~= nil and saleRate >= minimumSaleRate / 100)
+end
+
+---@param saleRate number?
+---@param method ArbitrageSaleMethod?
+---@param minimumSaleRate number
+---@return boolean
+local function MeetsSaleRate(saleRate, method, minimumSaleRate)
+  return minimumSaleRate <= 0 or method ~= "auction" or SellsOftenEnough(saleRate, minimumSaleRate)
 end
 
 -- A craft is listed when either profit passes every filter and each profit with a minimum does, so
@@ -321,32 +362,45 @@ function ns.Opportunities.Get()
   local saleMethod = ns.Config.Get("opportunitySaleMethod")
   local minimumTypicalProfit = ns.Config.Get("minimumTypicalProfit")
   local minimumCurrentProfit = ns.Config.Get("minimumCurrentProfit")
+  local minimumRoi = ns.Config.Get("minimumRoi")
+  local minimumSaleRate = ns.Config.Get("minimumSaleRate")
+  local minimumSkillUp = ns.Config.Get("minimumSkillUp")
+  ---@type ArbitrageSourceFilter
+  local sourceFilter = { profession = profession, crafter = crafter, skillUpRank = SKILL_UP_RANKS[minimumSkillUp] or 0 }
+  local narrowsSources = profession ~= "" or crafter ~= "" or sourceFilter.skillUpRank > 0
   local items = {}
   local totalCount = 0
   local pricedCount = 0
   local profitableCount = 0
 
   ---@param profit number?
+  ---@param craftCost number?
   ---@param isUncertain boolean
   ---@param method ArbitrageSaleMethod?
   ---@param minimum number zero for none
+  ---@param saleRate number?
   ---@return boolean
-  local function Qualifies(profit, isUncertain, method, minimum)
-    return profit ~= nil
-      and (showUncertain or not isUncertain)
+  local function Qualifies(profit, craftCost, isUncertain, method, minimum, saleRate)
+    if profit == nil then
+      return false
+    end
+    ---@cast craftCost number
+    return (showUncertain or not isUncertain)
       and (saleMethod == "" or method == saleMethod)
       and (minimum <= 0 or profit >= minimum)
+      and MeetsRoi(profit, craftCost, minimumRoi)
+      and MeetsSaleRate(saleRate, method, minimumSaleRate)
   end
 
   ---@param output ArbitrageCraftableOutput
   ---@param unlearned boolean
   local function Consider(output, unlearned)
     totalCount = totalCount + 1
-    local opportunity
+    local opportunity, hasNonAuctionSale
     if unlearned then
-      opportunity = BuildEligibleOpportunity(output, "", "", true)
+      opportunity, hasNonAuctionSale = BuildEligibleOpportunity(output, ANY_SOURCE, true)
     else
-      opportunity = BuildOpportunity(output)
+      opportunity, hasNonAuctionSale = BuildOpportunity(output)
     end
     if not opportunity then
       return
@@ -355,17 +409,35 @@ function ns.Opportunities.Get()
     if (opportunity.profit or 0) > 0 or (opportunity.buyoutProfit or 0) > 0 then
       profitableCount = profitableCount + 1
     end
-    if profession ~= "" or crafter ~= "" then
-      opportunity = BuildEligibleOpportunity(output, profession, crafter, unlearned)
+    if
+      minimumSaleRate > 0
+      and not hasNonAuctionSale
+      and not SellsOftenEnough(opportunity.saleRate, minimumSaleRate)
+    then
+      return
+    end
+    if unlearned and sourceFilter.skillUpRank > 0 then
+      return
+    end
+    if narrowsSources then
+      opportunity = BuildEligibleOpportunity(output, sourceFilter, unlearned)
     end
     if opportunity then
-      local profitQualifies =
-        Qualifies(opportunity.profit, opportunity.isUncertain, opportunity.saleMethod, minimumTypicalProfit)
+      local profitQualifies = Qualifies(
+        opportunity.profit,
+        opportunity.craftCost,
+        opportunity.isUncertain,
+        opportunity.saleMethod,
+        minimumTypicalProfit,
+        opportunity.saleRate
+      )
       local buyoutQualifies = Qualifies(
         opportunity.buyoutProfit,
+        opportunity.buyoutCraftCost,
         opportunity.buyoutIsUncertain,
         opportunity.buyoutSaleMethod,
-        minimumCurrentProfit
+        minimumCurrentProfit,
+        opportunity.saleRate
       )
       if
         (profitQualifies or buyoutQualifies)

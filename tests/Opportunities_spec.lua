@@ -19,9 +19,12 @@ describe("Opportunities", function()
       showUncertainOpportunities = true,
       minimumCurrentProfit = 0,
       minimumTypicalProfit = 0,
+      minimumRoi = 0,
+      minimumSaleRate = 0,
       craftingWindowMinimumProfit = 1,
       opportunityProfession = "",
       opportunityCrafter = "",
+      minimumSkillUp = "",
       opportunitySaleMethod = "",
     }
     currentCharacter = "Main"
@@ -155,6 +158,7 @@ describe("Opportunities", function()
         end,
       },
       RecipeBook = {
+        SKILL_UP_RANKS = { easy = 1, medium = 2, optimal = 3 },
         GetCraftableOutputs = function()
           return outputs
         end,
@@ -227,6 +231,159 @@ describe("Opportunities", function()
     end
     return itemIDs
   end
+
+  describe("minimum ROI", function()
+    it("grays out only the price side that falls short", function()
+      setfenv(1, environment)
+      settings.minimumRoi = 20
+      local result = ns.Opportunities.Get()
+      assert.are.same({ 100, 200 }, ItemIDs(result))
+      assert.is_false(result.items[1].profitMissesFilters)
+      assert.is_true(result.items[1].buyoutProfitMissesFilters)
+      assert.is_true(result.items[2].profitMissesFilters)
+      assert.is_false(result.items[2].buyoutProfitMissesFilters)
+    end)
+
+    it("includes an exact match without rounding up a smaller return", function()
+      setfenv(1, environment)
+      outputs = { outputs[1] }
+      marketValues[100], latestBuyouts[100] = nil, nil
+      minimumCosts[100] = nil
+      typicalCosts[100].cost = 5000
+      settings.minimumRoi = 20
+      sellPrices[100] = 6000
+      assert.are.same({ 100 }, ItemIDs(ns.Opportunities.Get()))
+
+      sellPrices[100] = 5999
+      assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+
+      settings.minimumRoi = 21
+      typicalCosts[100].cost, sellPrices[100] = 81, 98
+      assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+    end)
+
+    it("includes a craft that costs nothing only if it earns a profit", function()
+      setfenv(1, environment)
+      outputs = { outputs[1] }
+      minimumCosts[100] = nil
+      typicalCosts[100].cost = 0
+      settings.minimumRoi = 500
+      marketValues[100].value = 2
+      local result = ns.Opportunities.Get()
+      assert.are.same({ 100 }, ItemIDs(result))
+      assert.are.equal(1, result.items[1].profit)
+
+      marketValues[100].value = 1
+      assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+    end)
+
+    it("requires both ROI and the profit minimum on each side with a profit minimum", function()
+      setfenv(1, environment)
+      outputs = { outputs[1] }
+      latestBuyouts[100] = 3800
+      settings.minimumRoi = 50
+      settings.minimumTypicalProfit = 5000
+      settings.minimumCurrentProfit = 500
+      assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+
+      latestBuyouts[100] = 5000
+      assert.are.same({ 100 }, ItemIDs(ns.Opportunities.Get()))
+
+      typicalCosts[100].cost = 6000
+      settings.minimumTypicalProfit = 5000
+      assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+    end)
+  end)
+
+  describe("minimum sale rate", function()
+    it("includes auction sales at the minimum and excludes lower or missing sale rates", function()
+      setfenv(1, environment)
+      settings.minimumSaleRate = 5
+      sales[100] = { 1000, 0.05 }
+      sales[200] = { 1000, 0.04999 }
+      local result = ns.Opportunities.Get()
+      assert.are.same({ 100 }, ItemIDs(result))
+      assert.are.equal(4, result.pricedCount)
+      assert.are.equal(2, result.profitableCount)
+      assert.is_false(result.items[1].profitMissesFilters)
+      assert.is_false(result.items[1].buyoutProfitMissesFilters)
+    end)
+
+    it("keeps a vendor sale without a sale rate and grays out an auction sale on the other side", function()
+      setfenv(1, environment)
+      settings.minimumSaleRate = 5
+      sellPrices[100] = 3500
+      sellPrices[200] = 20000
+      local result = ns.Opportunities.Get()
+      assert.are.same({ 100, 200 }, ItemIDs(result))
+      assert.are.equal("auction", result.items[1].saleMethod)
+      assert.are.equal("vendor", result.items[1].buyoutSaleMethod)
+      assert.is_true(result.items[1].profitMissesFilters)
+      assert.is_false(result.items[1].buyoutProfitMissesFilters)
+      assert.is_false(result.items[2].profitMissesFilters)
+      assert.is_false(result.items[2].buyoutProfitMissesFilters)
+    end)
+
+    it("does not price a narrower selection when no sale on the item can pass", function()
+      setfenv(1, environment)
+      outputs = { outputs[1] }
+      settings.opportunityProfession = "Alchemy"
+      settings.minimumSaleRate = 5
+      sales[100] = { 1000, 0.01 }
+      local calls = 0
+      local GetCost = ns.Crafting.GetCostForItemID
+      ns.Crafting.GetCostForItemID = function(itemID)
+        calls = calls + 1
+        return GetCost(itemID)
+      end
+
+      assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+      assert.are.equal(1, calls)
+
+      calls = 0
+      sales[100][2] = 0.05
+      assert.are.same({ 100 }, ItemIDs(ns.Opportunities.Get()))
+      assert.are.equal(2, calls)
+    end)
+  end)
+
+  describe("skill-ups", function()
+    it("includes skill-ups at or above the chosen difficulty and ignores unknown difficulties", function()
+      setfenv(1, environment)
+      for index, difficulty in ipairs({ "easy", "medium", "optimal", "unknown" }) do
+        outputs[index].sources[1].skillUp = { points = 1, difficulty = difficulty }
+      end
+
+      settings.minimumSkillUp = "easy"
+      assert.are.same({ 100, 200, 250 }, ItemIDs(ns.Opportunities.Get()))
+      settings.minimumSkillUp = "medium"
+      assert.are.same({ 200, 250 }, ItemIDs(ns.Opportunities.Get()))
+      settings.minimumSkillUp = "optimal"
+      assert.are.same({ 250 }, ItemIDs(ns.Opportunities.Get()))
+    end)
+
+    it("does not price a second time when no crafter can gain skill", function()
+      setfenv(1, environment)
+      outputs = { outputs[1] }
+      settings.minimumSkillUp = "easy"
+      local calls = 0
+      local GetCost = ns.Crafting.GetCostForItemID
+      ns.Crafting.GetCostForItemID = function(itemID)
+        calls = calls + 1
+        return GetCost(itemID)
+      end
+
+      local result = ns.Opportunities.Get()
+      assert.are.same({}, ItemIDs(result))
+      assert.are.equal(1, result.pricedCount)
+      assert.are.equal(1, calls)
+
+      calls = 0
+      outputs[1].sources[1].skillUp = { points = 1, difficulty = "easy" }
+      assert.are.same({ 100 }, ItemIDs(ns.Opportunities.Get()))
+      assert.are.equal(2, calls)
+    end)
+  end)
 
   it("shows only crafts one crafter makes with the chosen profession, keeping the counts", function()
     setfenv(1, environment)
@@ -516,7 +673,7 @@ describe("Opportunities", function()
     assert.are.equal(2843, opportunity.perCraft.profit)
   end)
 
-  it("prices the best recipe the chosen crafter knows when another crafter knows a cheaper one", function()
+  local function SetUpAlternateRecipes()
     setfenv(1, environment)
     outputs = {
       {
@@ -541,6 +698,11 @@ describe("Opportunities", function()
     marketValues[702] = { value = 5000 }
     assert(loadfile("src/CraftingPlanner.lua"))("Arbitrage", ns)
     assert(loadfile("src/Crafting.lua"))("Arbitrage", ns)
+  end
+
+  it("prices the best recipe the chosen crafter knows when another crafter knows a cheaper one", function()
+    setfenv(1, environment)
+    SetUpAlternateRecipes()
 
     local function OnlyItem()
       local result = ns.Opportunities.Get()
@@ -580,6 +742,52 @@ describe("Opportunities", function()
     assert.is_nil(opportunity.profit, "does not use a Buyout as a Market Value sale")
     assert.are.equal(2700, opportunity.buyoutProfit, "a scan can price a craft even without rolling prices")
     assert.are.same({ "Main" }, crafters, "picks the cheapest recipe at Buyout prices when Profit is unknown")
+  end)
+
+  it("prices a recipe that gives skill-ups and lists only the crafters who qualify", function()
+    setfenv(1, environment)
+    SetUpAlternateRecipes()
+    local sources = outputs[1].sources
+    sources[2].skillUp = { points = 1, difficulty = "optimal" }
+    sources[3] = { characterName = "Alt", professionName = "Leatherworking", recipeKey = "dear" }
+    settings.minimumSkillUp = "optimal"
+
+    local result = ns.Opportunities.Get()
+    assert.are.same({ 700 }, ItemIDs(result))
+    local craft = result.items[1]
+    assert.are.equal("dear", craft.recipeKey)
+    assert.are.equal(5000, craft.craftCost)
+    assert.are.equal(3000, craft.buyoutCraftCost)
+    assert.are.same({ sources[2] }, craft.sources)
+
+    settings.opportunityProfession = "Leatherworking"
+    settings.opportunityCrafter = "Alt"
+    assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+
+    settings.opportunityProfession = "Tailoring"
+    settings.opportunityCrafter = "Main"
+    assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+
+    settings.opportunityProfession = "Leatherworking"
+    assert.are.same({ 700 }, ItemIDs(ns.Opportunities.Get()))
+  end)
+
+  it("keeps the Current vendor sale on an alternate recipe when the cheapest recipe has no Current cost", function()
+    setfenv(1, environment)
+    SetUpAlternateRecipes()
+    latestBuyouts[701] = nil
+    sellPrices[700] = 6000
+    assert.is_nil(ns.Opportunities.Get().items[1].buyoutProfit)
+
+    settings.minimumSaleRate = 5
+    settings.opportunityCrafter = "Main"
+    local result = ns.Opportunities.Get()
+    assert.are.same({ 700 }, ItemIDs(result))
+    local craft = result.items[1]
+    assert.are.equal("dear", craft.recipeKey)
+    assert.is_true(craft.profitMissesFilters)
+    assert.are.equal("vendor", craft.buyoutSaleMethod)
+    assert.is_false(craft.buyoutProfitMissesFilters)
   end)
 
   describe("vendor opportunities", function()
@@ -771,10 +979,19 @@ describe("Opportunities", function()
       settings.opportunitySaleMethod = "disenchant"
       assert.are.same({ 650 }, ItemIDs(ns.Opportunities.Get()))
     end)
+
+    it("keeps disenchant sales without an Auction House sale rate", function()
+      setfenv(1, environment)
+      settings.minimumSaleRate = 5
+      local result = ns.Opportunities.Get()
+      assert.are.same({ 650 }, ItemIDs(result))
+      assert.are.equal("disenchant", result.items[1].saleMethod)
+      assert.are.equal("disenchant", result.items[1].buyoutSaleMethod)
+    end)
   end)
 
   describe("unlearned recipes", function()
-    local learnableCalls, pricedRecipeKeys
+    local learnable, learnableCalls, pricedRecipeKeys
 
     before_each(function()
       setfenv(1, environment)
@@ -782,7 +999,7 @@ describe("Opportunities", function()
       pricedRecipeKeys = {}
       -- Nobody knows a recipe for items 800 or 900. Alt could learn one for each with Alchemy, and
       -- Main a dearer one for 800 with Tailoring. Item 900 has never been on the Auction House.
-      local learnable = {
+      learnable = {
         {
           outputItemID = 800,
           sources = {
@@ -901,6 +1118,19 @@ describe("Opportunities", function()
 
       settings.opportunityProfession = "Blacksmithing"
       assert.are.same({}, ItemIDs(ns.Opportunities.Get()))
+    end)
+
+    it("excludes unlearned recipes from skill-ups without pricing them twice", function()
+      setfenv(1, environment)
+      settings.opportunityRecipes = "all"
+      settings.minimumSkillUp = "easy"
+      outputs[1].sources[1].skillUp = { points = 1, difficulty = "easy" }
+      learnable[1].sources[1].skillUp = { points = 1, difficulty = "optimal" }
+
+      local result = ns.Opportunities.Get()
+      assert.are.same({ 100 }, ItemIDs(result))
+      assert.are.equal(5, result.pricedCount)
+      assert.are.same({ { "alchemy-800", "tailoring-800" } }, pricedRecipeKeys)
     end)
   end)
 end)
