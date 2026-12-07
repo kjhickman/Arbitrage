@@ -13,5 +13,5 @@ A World of Warcraft: Forever addon that finds craft-and-flip profits, plus an op
 - Before changing `src/`, load the `wow-addon-performance` and `wow-addon-style` skills; `.agents/addon-conventions.md` holds this repo's specifics.
 - A new `src/` file goes in `Arbitrage.toc`. A new WoW global goes in `.luacheckrc`.
 - Words players see come from `src/Terminology.lua`.
-- A change players will notice gets an entry under `## Unreleased` in `CHANGELOG.md`, in the same commit as the code change.
+- A change players will notice gets an entry under `## Unreleased` in `CHANGELOG.md`, in the same commit as the code change. Keep each entry to one short line, not a UI walkthrough, and add extra detail only for required upgrade steps or key caveats.
 - Commit messages are one lowercase line, aiming for 50 characters and never over 72, with no body.
