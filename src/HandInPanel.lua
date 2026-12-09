@@ -6,7 +6,7 @@ ns.HandInPanel = {}
 ---@class ArbitrageHandInRow : ArbitrageItemTableItem
 ---@field prices ArbitrageHandInPrices
 ---@field reward number
----@field isDoneToday boolean
+---@field isDone boolean
 ---@field fill string? what fills it, such as "10 Bronze Bar"
 ---@field fillName string? the material's name in lowercase, which the column sorts by
 ---@field container number?
@@ -40,7 +40,7 @@ local FormatMoney = ns.ItemTable.FormatMoney
 local FormatQuantity = ns.ItemTable.FormatQuantity
 local Terminology = ns.Terminology
 
--- Writs handed in today stay readable for anyone shopping ahead for tomorrow.
+-- Completed writs stay readable for anyone filling one on another character.
 local DONE_WRIT_ALPHA = 0.4
 
 -- What each tab says. Every crate's or writ's name starts with its prefix, which the table leaves
@@ -77,7 +77,7 @@ local VIEWS = {
       fillPerReward = Terminology.currentFillPerReputation,
       buyAndFillPerReward = Terminology.currentBuyAndFillPerReputation,
     },
-    rewardFormat = "Hand it in for %d reputation and a Coin Pouch worth %s on average. Each writ counts once a day.",
+    rewardFormat = Terminology.writRewardFormat,
   },
 }
 
@@ -205,7 +205,7 @@ local function BuildRows(kind, pricesByItemID)
       itemID = itemID,
       prices = prices,
       reward = prices.reward,
-      isDoneToday = prices.questID ~= nil and C_QuestLog.IsQuestFlaggedCompleted(prices.questID),
+      isDone = prices.questID ~= nil and C_QuestLog.IsQuestFlaggedCompleted(prices.questID),
       fill = material and FormatQuantity(material.quantity) .. " " .. name,
       fillName = name and strlower(name),
       container = current.container,
@@ -242,7 +242,7 @@ function ns.HandInPanel.Refresh()
   end
 end
 
--- A row that used to show a writ handed in today may now show one that still counts.
+-- A row that showed a completed writ may now show one this character can still hand in.
 ---@param prefix string
 ---@param row ArbitrageItemTableRow
 ---@param item ArbitrageHandInRow
@@ -252,7 +252,7 @@ local function PopulateRow(prefix, row, item, itemName)
     itemName = itemName:sub(#prefix + 1)
   end
   row.itemName:SetText(itemName)
-  row:SetAlpha(item.isDoneToday and DONE_WRIT_ALPHA or 1)
+  row:SetAlpha(item.isDone and DONE_WRIT_ALPHA or 1)
 end
 
 -- What handing it in pays, then what filling it takes, bought or made.
@@ -263,8 +263,8 @@ local function AddTooltipLines(view, row)
   local Coins = C_CurrencyInfo.GetCoinTextureString
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(view.rewardFormat:format(prices.reward, Coins(prices.coin, 12)), 1, 1, 1, true)
-  if row.isDoneToday then
-    GameTooltip:AddLine("You handed this in today. It counts again after the daily reset.", nil, nil, nil, true)
+  if row.isDone then
+    GameTooltip:AddLine(Terminology.writCompleted, nil, nil, nil, true)
   end
 
   local price = FillPrice(prices)
@@ -385,7 +385,7 @@ function ns.HandInPanel.Create(panel, controlsParent, kind)
   local entry = { kind = kind, view = view, panel = panel, table = itemTable }
   entries[kind] = entry
 
-  -- Material names and today's turn-ins only matter while the tab shows.
+  -- A hidden tab can wait until it opens to pick up loaded names and completed writs.
   local events = CreateFrame("Frame")
   events:SetScript("OnEvent", function(_, event, ...)
     handlers[event](entry, ...)

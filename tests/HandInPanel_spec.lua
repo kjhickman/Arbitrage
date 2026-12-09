@@ -6,7 +6,7 @@ describe("HandInPanel", function()
   local BRONZE_BAR, CURED_LIGHT_HIDE, COPPER_ORE = 2841, 4231, 2770
   local SHOT_WRIT, FROST_WRIT, SHOT, FROST_POTION = 264037, 264056, 8069, 6050
   local SHOT_QUEST, FROST_QUEST = 94237, 94256
-  local SHOT_POUCH, FROST_POUCH = 3496, 7498
+  local SHOT_POUCH, FROST_POUCH = 6992, 18745
   local environment
   local harness
   local content
@@ -262,17 +262,17 @@ describe("HandInPanel", function()
         SHOT_WRIT,
         SHOT_QUEST,
         "Crafted Solid Shot",
-        75,
+        175,
         SHOT_POUCH,
-        Filled("writ:264037", 75, SHOT_POUCH, SHOT, 200, 12, 600)
+        Filled("writ:264037", 175, SHOT_POUCH, SHOT, 200, 12, 600)
       )
       AddWrit(
         FROST_WRIT,
         FROST_QUEST,
         "Frost Protection Potion",
-        125,
+        225,
         FROST_POUCH,
-        Filled("writ:264056", 125, FROST_POUCH, FROST_POTION, 1, 1250, 2500)
+        Filled("writ:264056", 225, FROST_POUCH, FROST_POTION, 1, 1250, 2500)
       )
     end)
 
@@ -283,14 +283,14 @@ describe("HandInPanel", function()
       assert.is_not_nil(harness.FindFontString("Craftsman's Writs"))
       assert.is_not_nil(components.headers.Rep)
       assert.are.same({ "Frost Protection Potion", "Crafted Solid Shot" }, VisibleNames())
-      assert.are.same({ "125", "1 Frost Protection Potion", "25s 00c", "-50c", "-30c" }, Cells(FROST_WRIT))
-      assert.are.same({ "75", "200 Crafted Solid Shot", "6s 00c", "-15c", "-7c" }, Cells(SHOT_WRIT))
+      assert.are.same({ "225", "1 Frost Protection Potion", "25s 00c", "-78c", "-67c" }, Cells(FROST_WRIT))
+      assert.are.same({ "175", "200 Crafted Solid Shot", "6s 00c", "-26c", "-23c" }, Cells(SHOT_WRIT))
 
       local row = FindRow(FROST_WRIT)
       row.scripts.OnEnter(row)
       assert.are.equal("item:264056", GameTooltip.hyperlink)
       assert.are.equal(
-        "Hand it in for 125 reputation and a Coin Pouch worth 7498c on average. Each writ counts once a day.",
+        "Hand it in for 225 reputation and a Coin Pouch worth 18745c on average. Each character can hand in each writ once.",
         harness.tooltipLines[2]
       )
       assert.are.equal("Fill with 1 Frost Protection Potion at Current prices:", harness.tooltipLines[3])
@@ -302,9 +302,9 @@ describe("HandInPanel", function()
         FROST_WRIT,
         FROST_QUEST,
         "Frost Protection Potion",
-        125,
+        225,
         FROST_POUCH,
-        Filled("writ:264056", 125, FROST_POUCH, FROST_POTION, 1, 5650, 1000)
+        Filled("writ:264056", 225, FROST_POUCH, FROST_POTION, 1, 12805, 770)
       )
       OpenTab(5)
 
@@ -312,11 +312,11 @@ describe("HandInPanel", function()
       assert.are.same(cheapestFirst, VisibleNames(), "Buy + Fill / Rep sorts by the cost before rounding")
       components.headers["Fill / Rep"]:Click()
       assert.are.same(cheapestFirst, VisibleNames(), "Fill / Rep sorts by the cost before rounding")
-      assert.are.same({ "125", "1 Frost Protection Potion", "10s 00c", "-15c", "-7c" }, Cells(FROST_WRIT))
-      assert.are.same({ "75", "200 Crafted Solid Shot", "6s 00c", "-15c", "-7c" }, Cells(SHOT_WRIT))
+      assert.are.same({ "225", "1 Frost Protection Potion", "7s 70c", "-26c", "-23c" }, Cells(FROST_WRIT))
+      assert.are.same({ "175", "200 Crafted Solid Shot", "6s 00c", "-26c", "-23c" }, Cells(SHOT_WRIT))
     end)
 
-    it("dims a writ handed in today and explains when it counts again", function()
+    it("dims a completed writ and says another character can still hand it in", function()
       setfenv(1, environment)
       harness.completedQuests[FROST_QUEST] = true
       OpenTab(5)
@@ -327,7 +327,9 @@ describe("HandInPanel", function()
       assert.are.same({ "Frost Protection Potion", "Crafted Solid Shot" }, VisibleNames())
 
       frost.scripts.OnEnter(frost)
-      assert.is_true(Contains(harness.tooltipLines, "You handed this in today. It counts again after the daily reset."))
+      assert.is_true(
+        Contains(harness.tooltipLines, "This character already handed this writ in. Another character still can.")
+      )
     end)
 
     it("dims a writ turned in while the tab is open without checking prices again", function()
@@ -375,7 +377,7 @@ describe("HandInPanel", function()
       assert.is_true(frost.alpha > 0 and frost.alpha < 1)
     end)
 
-    it("adds a writ and its full request to the shopping list even after handing it in today", function()
+    it("adds a writ and its full request to the shopping list even after this character hands it in", function()
       setfenv(1, environment)
       local key = "writ:264037"
       harness.fillRecipes[key] = {

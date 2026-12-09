@@ -6,9 +6,9 @@ local _, ns = ...
 ---@field tier ArbitrageWritTier
 ---@field itemID number what its quest asks for
 ---@field quantity number how many of it
----@field questID number the daily quest the writ starts, which counts once a day
+---@field questID number the one-time quest the writ starts
 
--- Every Craftsman's Writ, by item ID. The daily quest each starts and what that quest asks for come
+-- Every Craftsman's Writ, by item ID. The quest each starts and what that quest asks for come
 -- from Wowhead (December 2026), and the quest IDs match the client's quest cache as
 -- wowforevertalents.com lists it. The tiers come from the writ guides on Icy Veins and ConquestCapped.
 ---@type table<number, ArbitrageCraftsmansWrit>

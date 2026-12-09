@@ -167,8 +167,12 @@ ns.Terminology.waylaidCrates = {
 ---@type ArbitrageTerm
 ns.Terminology.writReputation = {
   label = "Rep",
-  definition = "The reputation handing in the writ pays your supply faction: 75 for a Journeyman writ, 125 for an Expert one, 200 for an Artisan one. Their Coin Pouches pay about 35s, 75s, and 1g 50s on average, respectively.",
+  definition = "The reputation handing in the writ pays your supply faction: 175 for a Journeyman writ, 225 for an Expert one, 300 for an Artisan one. Their Coin Pouches pay up to 1g, 2g 50s, and 6g, with estimated averages of 70s, 1g 87s, and 4g 51s, respectively.",
 }
+
+ns.Terminology.writRewardFormat =
+  "Hand it in for %d reputation and a Coin Pouch worth %s on average. Each character can hand in each writ once."
+ns.Terminology.writCompleted = "This character already handed this writ in. Another character still can."
 
 ---@type ArbitrageTerm
 ns.Terminology.writRequest = {
