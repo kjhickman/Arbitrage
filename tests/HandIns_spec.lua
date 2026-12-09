@@ -38,8 +38,8 @@ describe("HandIns", function()
     assert(loadfile("src/Crafting.lua"), "loads Crafting.lua")("Arbitrage", ns)
     assert(loadfile("src/WaylaidCrates.lua"), "loads WaylaidCrates.lua")("Arbitrage", ns)
     ns.CraftsmansWrits = {
-      [FROST_WRIT] = { reputation = 125, itemID = FROST_POTION, quantity = 1, questID = FROST_QUEST },
-      [SHOT_WRIT] = { reputation = 75, itemID = SHOT, quantity = 200, questID = SHOT_QUEST },
+      [FROST_WRIT] = { tier = "expert", itemID = FROST_POTION, quantity = 1, questID = FROST_QUEST },
+      [SHOT_WRIT] = { tier = "journeyman", itemID = SHOT, quantity = 200, questID = SHOT_QUEST },
     }
     assert(loadfile("src/HandIns.lua"), "loads HandIns.lua")("Arbitrage", ns)
   end)

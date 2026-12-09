@@ -34,7 +34,12 @@ local COPPER_PER_FAVOR = 50
 
 -- Coin Pouch payouts vary. Use Wowhead Looter averages in copper for items 284584, 284585, and
 -- 284586 (December 2026).
-local POUCH_COPPER_BY_REPUTATION = { [75] = 3496, [125] = 7498, [200] = 15019 }
+---@type table<ArbitrageWritTier, { reputation: number, coin: number }>
+local WRIT_TIERS = {
+  journeyman = { reputation = 75, coin = 3496 },
+  expert = { reputation = 125, coin = 7498 },
+  artisan = { reputation = 200, coin = 15019 },
+}
 
 ---@type table<number, ArbitrageHandIn>?
 local byItemID
@@ -83,11 +88,12 @@ end
 ---@param writ ArbitrageCraftsmansWrit
 ---@return ArbitrageHandIn
 local function WritHandIn(itemID, writ)
+  local tier = assert(WRIT_TIERS[writ.tier], "Writ needs a known tier")
   local fill, priced = Fill(itemID, "writ:" .. itemID, writ.itemID, writ.quantity)
   return {
     itemID = itemID,
-    reward = writ.reputation,
-    coin = assert(POUCH_COPPER_BY_REPUTATION[writ.reputation], "Writ tier needs a Coin Pouch average"),
+    reward = tier.reputation,
+    coin = tier.coin,
     questID = writ.questID,
     fills = { fill },
     priced = { priced },
