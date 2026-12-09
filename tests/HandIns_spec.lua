@@ -151,12 +151,12 @@ describe("HandIns", function()
     current[FROST_WRIT] = 2500
 
     local prices = assert(ns.HandIns.Price(FROST_WRIT))
-    assert.are.equal(125, prices.reward)
-    assert.are.equal(7498, prices.coin)
+    assert.are.equal(225, prices.reward)
+    assert.are.equal(18745, prices.coin)
     assert.are.equal(FROST_QUEST, prices.questID)
     assert.are.equal(2500, prices.current.container)
-    assert.are.equal((1250 - 7498) / 125, prices.current.fillPerReward)
-    assert.are.equal((2500 + 1250 - 7498) / 125, prices.current.buyAndFillPerReward)
+    assert.are.equal((1250 - 18745) / 225, prices.current.fillPerReward)
+    assert.are.equal((2500 + 1250 - 18745) / 225, prices.current.buyAndFillPerReward)
   end)
 
   it("makes or buys all 200 requested items based on which costs less, even for an unlisted writ", function()
@@ -171,7 +171,7 @@ describe("HandIns", function()
     assert.are.same({ itemID = SHOT, quantity = 200 }, price.material)
     assert.are.equal(2, price.fill.leaves[HEAVY_STONE].quantity)
     assert.is_nil(price.fill.leaves[SHOT])
-    assert.are.equal((300 - 3496) / 75, price.fillPerReward)
+    assert.are.equal((300 - 6992) / 175, price.fillPerReward)
     assert.is_nil(price.container)
     assert.is_nil(price.buyAndFillPerReward)
 
@@ -179,7 +179,7 @@ describe("HandIns", function()
     price = assert(ns.HandIns.Price(SHOT_WRIT)).current
     assert.are.equal(200, price.fill.leaves[SHOT].quantity)
     assert.is_nil(price.fill.leaves[HEAVY_STONE])
-    assert.are.equal((1200 - 3496) / 75, price.fillPerReward)
+    assert.are.equal((1200 - 6992) / 175, price.fillPerReward)
   end)
 
   it("gives the shopping list a recipe for the writ itself and the full request", function()
@@ -219,7 +219,7 @@ describe("HandIns", function()
 end)
 
 describe("Hand-in catalogs", function()
-  it("defines 150 writs with valid requests and distinct daily quests, and 30 crates", function()
+  it("defines 150 writs with valid requests and distinct quests, and 30 crates", function()
     local data = {}
     assert(loadfile("src/CraftsmansWrits.lua"), "loads CraftsmansWrits.lua")("Arbitrage", data)
     assert(loadfile("src/WaylaidCrates.lua"), "loads WaylaidCrates.lua")("Arbitrage", data)
@@ -249,5 +249,9 @@ describe("Hand-in catalogs", function()
     end
     assert.are.equal(150, writCount)
     assert.are.equal(30, crateCount)
+
+    local prices = assert(data.HandIns.Price(264116))
+    assert.are.equal(300, prices.reward, "the Potion of Demonslaying writ pays Artisan reputation")
+    assert.are.equal(45057, prices.coin, "the Potion of Demonslaying writ pays an Artisan Coin Pouch")
   end)
 end)

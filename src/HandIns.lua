@@ -8,7 +8,7 @@ ns.HandIns = {}
 ---@field itemID number
 ---@field reward number
 ---@field coin number copper the crate pays or the writ's Coin Pouch pays on average
----@field questID number? the daily quest for a writ
+---@field questID number? the one-time quest for a writ
 ---@field fills ArbitrageStoredRecipe[] includes the container so the shopping list counts it
 ---@field priced ArbitrageStoredRecipe[] leaves out the container so one nobody lists can still be priced to fill
 
@@ -32,13 +32,14 @@ ns.HandIns = {}
 -- white Apprentice crate, 10s for a green Journeyman one, 15s for a green Expert one.
 local COPPER_PER_FAVOR = 50
 
--- Coin Pouch payouts vary. Use Wowhead Looter averages in copper for items 284584, 284585, and
--- 284586 (December 2026).
+-- Reputation comes from Blizzard's December 8, 2026 hotfix notes. Coin is an estimate in copper:
+-- the pre-hotfix Wowhead Looter averages for Coin Pouches 284584, 284585, and 284586, scaled by how
+-- much that hotfix raised each pouch's maximum (2x, 2.5x, and 3x).
 ---@type table<ArbitrageWritTier, { reputation: number, coin: number }>
 local WRIT_TIERS = {
-  journeyman = { reputation = 75, coin = 3496 },
-  expert = { reputation = 125, coin = 7498 },
-  artisan = { reputation = 200, coin = 15019 },
+  journeyman = { reputation = 175, coin = 6992 },
+  expert = { reputation = 225, coin = 18745 },
+  artisan = { reputation = 300, coin = 45057 },
 }
 
 ---@type table<number, ArbitrageHandIn>?

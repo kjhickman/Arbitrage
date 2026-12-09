@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Addon
+
+- Update Craftsman's Writs for the December 8 hotfix. Writs pay more reputation and coin, and each character can hand in each writ once.
+
 ## v1.0.0
 
 ### Addon
