@@ -25,7 +25,7 @@ const TOC_NAME: &str = "Arbitrage.toc";
 const DATA_ADDON_NAME: &str = "Arbitrage_Data";
 const DATA_TOC_NAME: &str = "Arbitrage_Data.toc";
 const DATA_TOC: &[u8] = b"\
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: Arbitrage Data
 ## Notes: Synced prices, loaded at login or /reload
 ## Author: kjhickman
@@ -465,7 +465,7 @@ mod tests {
     }
 
     const EXPECTED_TOC: &[u8] = b"\
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: Arbitrage Data
 ## Notes: Synced prices, loaded at login or /reload
 ## Author: kjhickman
