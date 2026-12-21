@@ -17,11 +17,12 @@ return function()
 
   -- Makes CreateFrame give frames that only hear events, for a file that keeps one for that, and
   -- returns Fire, which sends the file an event it registered for.
-  function environment.FakeEventFrames()
+  function environment.FakeEventFrames(unknownEvent)
     local registered, onEvent = {}, nil
     function environment.CreateFrame()
       return {
         RegisterEvent = function(_, eventName)
+          assert(eventName ~= unknownEvent, "Attempt to register unknown event")
           registered[eventName] = true
         end,
         SetScript = function(_, _, callback)

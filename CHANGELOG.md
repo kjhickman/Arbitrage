@@ -5,6 +5,7 @@
 ### Addon
 
 - Support WoW: Forever 1.60.2.
+- Say why when a Self-Found character can't buy from the Auction House.
 
 ### Companion
 

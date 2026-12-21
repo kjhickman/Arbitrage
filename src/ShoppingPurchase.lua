@@ -271,10 +271,12 @@ function ns.ShoppingPurchase.StartAuctions(accepted)
   ns.ShoppingPurchase.BuyNextAuction()
 end
 
+local SELF_FOUND_ERROR = 27
 local ERROR_REASONS = {
   [0] = "not enough gold",
   [4] = "it's no longer listed",
   [25] = "it's no longer listed",
+  [SELF_FOUND_ERROR] = "Self-Found characters can't use the Auction House",
 }
 
 ---@param errorCode number?
@@ -282,7 +284,8 @@ local function OnError(errorCode)
   local reason = ERROR_REASONS[errorCode or -1] or "the Auction House refused it"
   if step == "bidding" and plan then
     local auction = plan.auctions[plan.index]
-    Fail(auction.itemID, 1, reason .. ". Review the auctions to pick again.")
+    local advice = errorCode == SELF_FOUND_ERROR and "." or ". Review the auctions to pick again."
+    Fail(auction.itemID, 1, reason .. advice)
     Stop()
   elseif (step == "quoting" or step == "buying") and purchase then
     Fail(purchase.itemID, purchase.quantity, reason .. ".")
@@ -298,6 +301,8 @@ function ns.ShoppingPurchase.Register()
   frame:RegisterEvent("AUCTION_HOUSE_PURCHASE_COMPLETED")
   frame:RegisterEvent("AUCTION_HOUSE_SHOW_ERROR")
   frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
+  -- New in 1.60.2. Registering an event the client doesn't know throws.
+  pcall(frame.RegisterEvent, frame, "COMMODITY_PRICE_UNAVAILABLE_SELF_FOUND")
   frame:SetScript("OnEvent", function(_, eventName, ...)
     if eventName == "COMMODITY_PRICE_UPDATED" then
       local _, totalPrice = ...
@@ -307,6 +312,8 @@ function ns.ShoppingPurchase.Register()
         Fail(purchase.itemID, purchase.quantity, "not enough are listed any more.")
         Reset()
       end
+    elseif eventName == "COMMODITY_PRICE_UNAVAILABLE_SELF_FOUND" then
+      OnError(SELF_FOUND_ERROR)
     elseif eventName == "COMMODITY_PURCHASE_SUCCEEDED" then
       if step == "buying" and purchase then
         PlaySound(SOUNDKIT.LOOT_WINDOW_COIN_SOUND)
