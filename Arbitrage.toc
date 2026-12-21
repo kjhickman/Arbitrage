@@ -1,4 +1,4 @@
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: Arbitrage
 ## Notes: Spot craft-and-flip profits: compare Typical prices against the cheapest Typical Craft Cost
 ## Author: netward

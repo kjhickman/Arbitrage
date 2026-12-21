@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Addon
+
+- Support WoW: Forever 1.60.2.
+
+### Companion
+
+- Keep synced prices loading on WoW: Forever 1.60.2. Update the Companion before the patch.
+
 ## v1.0.1
 
 ### Addon
