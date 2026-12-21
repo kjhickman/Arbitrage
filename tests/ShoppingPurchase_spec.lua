@@ -173,6 +173,27 @@ describe("ShoppingPurchase", function()
       assert.are.same({ "|cff00ccffArbitrage:|r Not enough gold for 8x [Copper Ore] (210c)." }, chat)
     end)
 
+    it("says why a Self-Found character can't buy", function()
+      setfenv(1, environment)
+      ns.ShoppingPurchase.BuyCommodity(COPPER_ORE, 8, 210)
+      Fire("COMMODITY_PRICE_UNAVAILABLE_SELF_FOUND")
+      assert.are.equal("idle", Step())
+      assert.are.same({
+        "|cff00ccffArbitrage:|r Couldn't buy 8x [Copper Ore]: Self-Found characters can't use the Auction House.",
+      }, chat)
+    end)
+
+    it("buys on a client without the Self-Found event", function()
+      setfenv(1, environment)
+      Fire = environment.FakeEventFrames("COMMODITY_PRICE_UNAVAILABLE_SELF_FOUND")
+      assert(loadfile("src/ShoppingPurchase.lua"), "loads ShoppingPurchase.lua")("Arbitrage", ns)
+      ns.ShoppingPurchase.Register()
+      ns.ShoppingPurchase.BuyCommodity(COPPER_ORE, 8, 210)
+      Fire("COMMODITY_PRICE_UPDATED", 26, 210)
+      Fire("COMMODITY_PURCHASE_SUCCEEDED")
+      assert.are.same({ { COPPER_ORE, 8 } }, mailed)
+    end)
+
     it("says in chat when the listings are gone, the purchase fails, or the Auction House is silent", function()
       setfenv(1, environment)
       ns.ShoppingPurchase.BuyCommodity(COPPER_ORE, 8, 210)
@@ -292,6 +313,16 @@ describe("ShoppingPurchase", function()
       assert.are.same({ "bid", 2, 60 }, calls[3], "buys the next row's first by the ID it was found with")
       Fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 2)
       assert.are.same({ "idle" }, { ns.ShoppingPurchase.GetStep() }, "finishes after the last")
+    end)
+
+    it("doesn't tell a Self-Found character to pick again", function()
+      setfenv(1, environment)
+      ns.ShoppingPurchase.StartAuctions(ReviewAndAccept({ { itemID = BANDAGE_KIT, quantity = 3 } }))
+      Fire("AUCTION_HOUSE_SHOW_ERROR", 27)
+      assert.are.same({ "idle" }, { ns.ShoppingPurchase.GetStep() })
+      assert.are.same({
+        "|cff00ccffArbitrage:|r Couldn't buy 1x item 60: Self-Found characters can't use the Auction House.",
+      }, chat)
     end)
 
     it("stops when an auction is gone, can't be afforded, or you stop it", function()
