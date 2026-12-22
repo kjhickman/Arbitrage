@@ -1493,6 +1493,14 @@ return function()
       Get = function(dbKeys)
         return marketValues[dbKeys[1]]
       end,
+      ValueOf = function(history)
+        for dbKey, item in pairs(databaseItems) do
+          local market = item == history and marketValues[dbKey]
+          if market then
+            return market.value, market.isUncertain
+          end
+        end
+      end,
     },
     Opportunities = {
       AUCTION_HOUSE_CUT_RATE = 0.05,

@@ -50,17 +50,20 @@ local function DayWeight(age)
 end
 
 -- Each day's average counts once, with recent days weighing more. The window covers whole days,
--- from the one fourteen days ago through today.
+-- from the one fourteen days ago through today. Returns no table, for the Database tab's sake.
 ---@param history ArbitrageItemHistory
 ---@param now number
+---@return number? value nil without scans in the window
+---@return number dayCount
+---@return number scanCount
+---@return number volatility
 local function CalculateRollingValue(history, now)
   local layout = ns.Database.History
   local stride, marketValue = layout.stride, layout.marketValue
-  local latest = history[layout.latest]
   local firstDay = ScanDay(now - WINDOW_DAYS * DAY)
   -- A common decay factor cancels out of the average. Anchor weights to the latest scan
   -- so time alone cannot introduce rounding noise while the same days are in the window.
-  local latestDay = ScanDay(latest)
+  local latestDay = ScanDay(history[layout.latest])
   local dayCount = 0
   local weightedTotal = 0
   local totalWeight = 0
@@ -83,7 +86,7 @@ local function CalculateRollingValue(history, now)
   end
 
   if totalWeight == 0 then
-    return nil
+    return nil, 0, 0, 0
   end
 
   local value = weightedTotal / totalWeight
@@ -94,30 +97,56 @@ local function CalculateRollingValue(history, now)
     variance = variance + distance * distance * dayWeights[index]
   end
 
-  return {
-    value = math.floor(value + 0.5),
-    scanCount = scanCount,
-    dayCount = dayCount,
-    latestAgeDays = math.floor((now - latest) / DAY),
-    latest = latest,
-    volatility = math.sqrt(variance / totalWeight) / value,
-  }
+  return math.floor(value + 0.5), dayCount, scanCount, math.sqrt(variance / totalWeight) / value
+end
+
+---@param history ArbitrageItemHistory
+---@param now number
+---@return number
+local function LatestAgeDays(history, now)
+  return math.floor((now - history[ns.Database.History.latest]) / DAY)
+end
+
+-- What Get would say of a history, less the reasons, for the Database tab, which prices every item it
+-- holds and keeps only these. Get's tables came to 46 MB over 57,000 items.
+---@param history ArbitrageItemHistory
+---@param now number
+---@return number? value, boolean isUncertain
+function ns.RollingMarketValue.ValueOf(history, now)
+  local value, dayCount, scanCount, volatility = CalculateRollingValue(history, now)
+  if value == nil then
+    return nil, false
+  end
+  return value,
+    dayCount < MIN_CONFIDENT_DAYS
+      or scanCount < MIN_CONFIDENT_SCANS
+      or LatestAgeDays(history, now) > STALE_DAYS
+      or volatility > VOLATILE_RATIO
 end
 
 ---@param dbKeys string[]
 ---@return ArbitrageMarketValueResult?
 function ns.RollingMarketValue.Get(dbKeys)
   local now = time()
+  ---@type ArbitrageMarketValueResult?
   local result
 
   for index, dbKey in ipairs(dbKeys) do
     local item = ns.Database.Get(dbKey)
     if item then
-      result = CalculateRollingValue(item, now)
-    end
-    if result then
-      result.usedFallback = index > 1
-      break
+      local value, dayCount, scanCount, volatility = CalculateRollingValue(item, now)
+      if value then
+        result = {
+          value = value,
+          scanCount = scanCount,
+          dayCount = dayCount,
+          latestAgeDays = LatestAgeDays(item, now),
+          latest = item[ns.Database.History.latest],
+          volatility = volatility,
+          usedFallback = index > 1,
+        }
+        break
+      end
     end
   end
 
