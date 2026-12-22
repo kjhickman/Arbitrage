@@ -98,8 +98,6 @@ local MAX_STAT_BITS = 52
 -- the middle. A variant past it keeps its key's place.
 local VARIANT_SPAN = 2 ^ 21
 local VARIANT_MIDDLE = 2 ^ 20
--- Numbers sorted in one call; about a millisecond's worth.
-local SORT_RUN = 2048
 -- The row lists with rows found to be grey after they were read, which the panel filters out.
 ---@type table<ArbitrageDatabaseRow[], true>
 local listsWithGrey = setmetatable({}, { __mode = "k" })
@@ -250,48 +248,6 @@ local function BuildRow(dbKey, itemID, link, firstDay, now)
   }
 end
 
--- Sorts numbers a run at a time, then merges the runs, pausing between runs and while merging: one
--- sort of every key can't pause, and took a frame of its own.
----@param numbers number[]
----@return number[]
-local function SortInRuns(numbers)
-  local runs = {}
-  for first = 1, #numbers, SORT_RUN do
-    local run = {}
-    for index = first, math.min(first + SORT_RUN - 1, #numbers) do
-      run[#run + 1] = numbers[index]
-    end
-    table.sort(run)
-    runs[#runs + 1] = run
-    Checkpoint()
-  end
-  while #runs > 1 do
-    local merged = {}
-    for index = 1, #runs, 2 do
-      local left, right = runs[index], runs[index + 1]
-      if right then
-        local run, leftAt, rightAt = {}, 1, 1
-        local leftCount, rightCount = #left, #right
-        for position = 1, leftCount + rightCount do
-          local leftValue, rightValue = left[leftAt], right[rightAt]
-          if rightValue == nil or (leftValue ~= nil and leftValue <= rightValue) then
-            run[position], leftAt = leftValue, leftAt + 1
-          else
-            run[position], rightAt = rightValue, rightAt + 1
-          end
-          if position % SORT_RUN == 0 then
-            Checkpoint()
-          end
-        end
-        left = run
-      end
-      merged[#merged + 1] = left
-    end
-    runs = merged
-  end
-  return runs[1] or {}
-end
-
 -- Orders keys by item ID, then variant, so rows come out in the order the table breaks ties in and
 -- it needn't sort them for that. Also names the items priced per variant, by item ID.
 ---@param keys string[]
@@ -318,7 +274,7 @@ local function IdentityOrder(keys)
     end
     Checkpoint()
   end
-  identities = SortInRuns(identities)
+  identities = ns.ItemTable.SortInRuns(identities, Checkpoint)
   local ordered = {}
   for index, identity in ipairs(identities) do
     ordered[index] = keyOf[identity]
@@ -390,7 +346,11 @@ end
 
 local function Read()
   local built = BuildRows()
-  coroutine.yield(built)
+  ns.Profile.Stage(JOB, "Sorting rows")
+  local sortedRows = ns.DatabasePanel.SortAhead(built, Checkpoint)
+  -- Filtering and drawing them takes a frame of its own.
+  coroutine.yield()
+  coroutine.yield(built, sortedRows)
   ns.Profile.Stage(JOB, "Reading stats")
   ReadStats(built)
 end
@@ -431,7 +391,7 @@ local function Tick()
     local now = debugprofilestop()
     workerDeadline = now + ns.Config.Get("scanWorkBudget")
     ns.Profile.Resume(JOB, now)
-    local success, built = coroutine.resume(activeWorker)
+    local success, built, sortedRows = coroutine.resume(activeWorker)
     if worker == activeWorker then
       if not success then
         worker = nil
@@ -441,7 +401,7 @@ local function Tick()
         rows = built
         facets = buildingFacets
         ns.Profile.Stage(JOB, "Showing rows")
-        ns.DatabasePanel.Refresh(true)
+        ns.DatabasePanel.Refresh(true, sortedRows)
       elseif coroutine.status(activeWorker) == "dead" then
         worker = nil
         -- Stats only change what the Stats filter matches. Refreshing anyway would redraw every
@@ -511,7 +471,8 @@ function ns.DatabaseIndex.HasGrey(list)
   return listsWithGrey[list] == true
 end
 
--- Where the rows of an item begin, which sit together in order of item ID, or where they would.
+-- Where an item's rows begin, or where they would. IdentityOrder puts rows in order of item ID, save
+-- for variants past a million; the game's are near 13,000.
 ---@param itemID number
 ---@return number index
 local function FirstRowOf(itemID)

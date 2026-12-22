@@ -1353,6 +1353,8 @@ return function()
   -- The price database the Database tab reads: stored scans, latest buyouts, and market values,
   -- with each item's daily prices for its details.
   local databaseItems = {}
+  -- Rows pass on the history Get returned, so these find the key it's for.
+  local keysByHistory = {}
   local latestBuyouts = {}
   local dailyValues = {}
   local marketValues = {}
@@ -1456,7 +1458,11 @@ return function()
       Get = function(dbKey)
         local itemID = tonumber(dbKey) or tonumber(dbKey:match("^equip:(%d+):"))
         if select(3, C_Item.GetItemInfo(itemID)) ~= 0 then
-          return databaseItems[dbKey]
+          local history = databaseItems[dbKey]
+          if history then
+            keysByHistory[history] = dbKey
+          end
+          return history
         end
       end,
       GetLatestBuyout = function(dbKey)
@@ -1471,13 +1477,8 @@ return function()
       GetListed = function(dbKey)
         return listed[dbKey]
       end,
-      -- Rows pass the history Get returned, so its key is the one that holds it.
       GetListedIn = function(history)
-        for dbKey, item in pairs(databaseItems) do
-          if item == history then
-            return listed[dbKey]
-          end
-        end
+        return listed[keysByHistory[history]]
       end,
       GetFirstDay = function()
         return 0
@@ -1494,11 +1495,9 @@ return function()
         return marketValues[dbKeys[1]]
       end,
       ValueOf = function(history)
-        for dbKey, item in pairs(databaseItems) do
-          local market = item == history and marketValues[dbKey]
-          if market then
-            return market.value, market.isUncertain
-          end
+        local market = marketValues[keysByHistory[history]]
+        if market then
+          return market.value, market.isUncertain
         end
       end,
     },
@@ -1531,7 +1530,6 @@ return function()
       GetUnlearnedRecipes = function(itemID)
         return unlearnedRecipes[itemID] or {}
       end,
-      -- Like the real lookup, every item with a crafting cost, priced or not, has a recipe.
       GetCraftableOutputs = function()
         local outputs = {}
         for itemID in pairs(craftingCosts) do

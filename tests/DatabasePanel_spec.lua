@@ -86,6 +86,18 @@ describe("DatabasePanel", function()
     harness.craftingCosts[400] = { cost = 7510.6, isUncertain = true, reasons = { "limited days" }, leaves = {} }
   end)
 
+  -- Each row read asks once when its item was last seen.
+  local function CountRowsRead()
+    local GetLastSeen, count = harness.ns.Database.GetLastSeen, 0
+    harness.ns.Database.GetLastSeen = function(...)
+      count = count + 1
+      return GetLastSeen(...)
+    end
+    return function()
+      return count
+    end
+  end
+
   it("puts the tab's name in the control row and starts the table at the top of the panel", function()
     setfenv(1, environment)
     OpenDatabaseTab()
@@ -444,6 +456,123 @@ describe("DatabasePanel", function()
     assert.are.same({ "200", "400", "100", "equip:300:9", "equip:300:200", "equip:300:12722" }, VisibleKeys())
   end)
 
+  describe("with thousands of rows", function()
+    local longestSort
+
+    before_each(function()
+      setfenv(1, environment)
+      for index = 1, 5000 do
+        local itemID = 1000 + (index * 7919) % 30000
+        AddItem(tostring(itemID), {
+          lastSeen = NOW,
+          -- Few enough prices that many tie, and some without one.
+          market = index % 10 > 0 and { value = (index * 31) % 700 + 1, isUncertain = false, reasons = {} } or nil,
+        })
+        harness.itemInfo[itemID] = { "Item " .. (index * 37) % 900, "item:" .. itemID, 1, 1, 1, "", "", 20, "", 1, 1 }
+      end
+      -- The fake database sorts its keys, which would count as the addon's own.
+      harness.ns.Database.GetItemKeys = function()
+        local keys = {}
+        for dbKey in pairs(harness.databaseItems) do
+          keys[#keys + 1] = dbKey
+        end
+        return keys
+      end
+      longestSort = 0
+      local sort = table.sort
+      environment.table = setmetatable({
+        sort = function(list, ...)
+          longestSort = math.max(longestSort, #list)
+          return sort(list, ...)
+        end,
+      }, { __index = table })
+    end)
+
+    local function ListedRows()
+      local listed = {}
+      for offset = 0, #components.scrollBox.dataProvider.elements - 1, 16 do
+        components.scrollBox:SetScrollOffset(offset)
+        for _, row in ipairs(components.scrollBox.frames) do
+          if row:IsShown() then
+            listed[#listed + 1] = row.item
+          end
+        end
+      end
+      return listed
+    end
+
+    local function AssertOrdered(isBefore)
+      local listed = ListedRows()
+      assert.are.equal(5004, #listed)
+      for index = 2, #listed do
+        assert(isBefore(listed[index - 1], listed[index]), "row " .. index .. " follows the one before it")
+      end
+    end
+
+    -- Larger values first, those without one last, and ties by item ID.
+    local function PriciestFirst(left, right)
+      local value = harness.ns.DatabaseIndex.Field.marketValue
+      local leftValue, rightValue = left[value] or -1, right[value] or -1
+      return leftValue > rightValue or (leftValue == rightValue and left.itemID < right.itemID)
+    end
+
+    it("sorts them a run at a time before they show", function()
+      setfenv(1, environment)
+      OpenDatabaseTab()
+      harness.RunAllTimers()
+      assert(longestSort <= 2048, "sorted " .. longestSort .. " at once")
+      AssertOrdered(PriciestFirst)
+    end)
+
+    it("sorts names a run at a time too", function()
+      setfenv(1, environment)
+      ARBITRAGE_CONFIG.databaseColumns = { sortKey = "item", sortAscending = false }
+      OpenDatabaseTab()
+      harness.RunAllTimers()
+      assert(longestSort <= 2048, "sorted " .. longestSort .. " at once")
+      local name = harness.ns.DatabaseIndex.Field.searchName
+      AssertOrdered(function(left, right)
+        local leftName, rightName = left[name] or "", right[name] or ""
+        return leftName > rightName or (leftName == rightName and left.itemID < right.itemID)
+      end)
+    end)
+
+    it("keeps the order they were sorted in when only craft costs change meanwhile", function()
+      setfenv(1, environment)
+      harness.SetProfileStep(1)
+      OpenDatabaseTab()
+      harness.RunTimers()
+      harness.ns.DatabaseIndex.InvalidateCrafts()
+      harness.SetProfileStep(0)
+      harness.RunAllTimers()
+      assert(longestSort <= 2048, "sorted " .. longestSort .. " at once")
+      AssertOrdered(PriciestFirst)
+    end)
+
+    it("shows the sort chosen while the rows were being sorted by another", function()
+      setfenv(1, environment)
+      local RowsRead = CountRowsRead()
+      harness.SetProfileStep(0.5)
+      OpenDatabaseTab()
+      while RowsRead() < 5004 do
+        harness.SetProfileStep(RowsRead() < 4950 and 0.5 or 10)
+        harness.RunTimers()
+      end
+      harness.RunTimers()
+      harness.RunTimers()
+      assert.are.equal("Reading the price database...", EmptyMessage())
+      components.headers["Typical"]:Click()
+
+      harness.SetProfileStep(0)
+      harness.RunAllTimers()
+      AssertOrdered(function(left, right)
+        local value = harness.ns.DatabaseIndex.Field.marketValue
+        local leftValue, rightValue = left[value] or math.huge, right[value] or math.huge
+        return leftValue < rightValue or (leftValue == rightValue and left.itemID < right.itemID)
+      end)
+    end)
+  end)
+
   it("orders thousands of rows by item ID, sorting them a run at a time", function()
     setfenv(1, environment)
     -- Item IDs from 1 to 5 digits, so text order and number order differ.
@@ -708,18 +837,6 @@ describe("DatabasePanel", function()
     assert.is_true(FindRow("100").selectedHighlight:IsShown())
   end)
 
-  -- Counts the rows read, by the price each asks for once.
-  local function CountRowsRead()
-    local GetLastSeen, count = harness.ns.Database.GetLastSeen, 0
-    harness.ns.Database.GetLastSeen = function(...)
-      count = count + 1
-      return GetLastSeen(...)
-    end
-    return function()
-      return count
-    end
-  end
-
   it("stops reading while the tab is hidden and picks up where it left off", function()
     setfenv(1, environment)
     local RowsRead = CountRowsRead()
@@ -902,6 +1019,16 @@ describe("DatabasePanel", function()
       harness.RunAllTimers()
       assert.are.same(CHANGED, CraftCosts())
       assert.are.equal(1, reads, "without starting over")
+    end)
+
+    it("sorts by costs that changed as the rows were being sorted", function()
+      setfenv(1, environment)
+      ARBITRAGE_CONFIG.databaseColumns = { sortKey = "craftCost", sortAscending = false }
+      OpenDatabaseTab()
+      ReadRows(4)
+      ChangeCrafts()
+      harness.RunAllTimers()
+      assert.are.same({ "equip:300:12722", "400", "100", "200" }, VisibleKeys())
     end)
 
     it("prices the new rows, not only the old ones showing, when a reread is under way", function()

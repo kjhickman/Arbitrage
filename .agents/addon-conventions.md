@@ -85,6 +85,7 @@ The established shape, in `Scan.lua` and `DatabaseIndex.lua`:
 
 - `WowScrollBoxList` with `CreateIndexRangeDataProvider(#items)`. Rows look up items by index.
 - Sorting packs each row's key into one number, or a string with a zero-padded rank, so `table.sort` runs without a comparator.
+- Rows read in the background are sorted there too, with `SortAhead`, so showing them doesn't sort tens of thousands in one frame. Clicking a header still does.
 - Filtering narrows the sorted list without sorting again. A redraw is skipped when the shown items didn't change.
 - Rows initialize once (`arbitrageInitialized`), cells are created the first time their column shows, and only visible rows request item data.
 - Opportunities prices nothing while no panel is visible, and the Database tab lets its rows go when a scan changes prices while it's hidden.

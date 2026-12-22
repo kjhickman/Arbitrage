@@ -6,7 +6,8 @@
 
 - Open the Database tab right away after a vendor or profession window, instead of reading every price again.
 - Stop reading prices for the Database tab while it's closed, and pick up where it left off when you return.
-- Read prices for the Database tab in about a fifth less time.
+- Read prices for the Database tab in about 15% less time.
+- Stop the Database tab from freezing for a moment as its rows appear.
 
 ## v1.0.2
 
