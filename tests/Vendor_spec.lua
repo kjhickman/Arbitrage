@@ -83,7 +83,9 @@ describe("Vendor", function()
     ns = {
       Database = {
         RecordVendorPrice = function(itemID, price)
-          prices[itemID] = math.min(prices[itemID] or price, price)
+          local before = prices[itemID]
+          prices[itemID] = math.min(before or price, price)
+          return prices[itemID] ~= before
         end,
       },
       OpportunityPanel = {
@@ -97,7 +99,7 @@ describe("Vendor", function()
         end,
       },
       DatabaseIndex = {
-        Invalidate = function()
+        InvalidateCrafts = function()
           databaseInvalidations = databaseInvalidations + 1
         end,
       },
@@ -136,6 +138,18 @@ describe("Vendor", function()
     assert.are.equal(1, opportunityRefreshes)
     assert.are.equal(1, handInRefreshes)
     assert.are.equal(1, databaseInvalidations)
+  end)
+
+  it("refreshes again only when a price drops", function()
+    setfenv(1, environment)
+    ns.Vendor.Register()
+    onEvent()
+    onEvent()
+    assert.are.same({ 1, 1, 1 }, { opportunityRefreshes, handInRefreshes, databaseInvalidations })
+
+    offers[1].info.price = 20
+    onEvent()
+    assert.are.same({ 2, 2, 2 }, { opportunityRefreshes, handInRefreshes, databaseInvalidations })
   end)
 
   it("skips refreshing opportunities when a merchant has no qualifying offers", function()

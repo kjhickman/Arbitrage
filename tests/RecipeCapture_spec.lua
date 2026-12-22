@@ -280,7 +280,7 @@ describe("RecipeCapture", function()
         end,
       },
       DatabaseIndex = {
-        Invalidate = function()
+        InvalidateCrafts = function()
           databaseInvalidations = databaseInvalidations + 1
         end,
       },

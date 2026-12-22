@@ -70,7 +70,10 @@ local facets
 -- The latest build's facets, which become the published ones when it finishes.
 ---@type ArbitrageDatabaseFacets
 local buildingFacets
-local isStale = true
+-- What has changed since the latest read began: "rows" when it must start over, "crafts" when only
+-- craft costs moved, which its rows can take in place, or nil.
+---@type "rows"|"crafts"|nil
+local stale = "rows"
 -- Reads the rows, hands them over to be shown, then reads their gear stats.
 ---@type thread?
 local worker
@@ -103,6 +106,9 @@ local listsWithGrey = setmetatable({}, { __mode = "k" })
 -- The rows the latest read builds; rows still waiting for item data belong to it.
 ---@type ArbitrageDatabaseRow[]
 local building = {}
+-- The items a recipe made as that read reached their rows, or has since.
+---@type table<number, true>
+local craftedItems = {}
 
 ---@param row ArbitrageDatabaseRow
 ---@return boolean
@@ -182,6 +188,22 @@ local function Checkpoint()
   end
 end
 
+-- What a row keeps of its item's craft cost, in the order of its fields. Items no recorded recipe
+-- makes return after one lookup, so only craftable rows cost more.
+---@param itemID number
+---@return number? craftCost, true? craftCostIsUnknown, true? craftCostIsUncertain
+local function CraftFields(itemID)
+  local craft = ns.Crafting.GetCostForItemID(itemID)
+  if craft == nil then
+    return nil, nil, nil
+  end
+  if craft.isUnknown then
+    return nil, true, nil
+  end
+  ---@cast craft ArbitrageCraftingPlan
+  return math.floor(craft.cost + 0.5), nil, craft.isUncertain or nil
+end
+
 -- Reasons a price is uncertain aren't kept: a tooltip asks for them again.
 ---@param dbKey string
 ---@param itemID number
@@ -195,10 +217,7 @@ local function BuildRow(dbKey, itemID, link, firstDay)
   end
 
   local market = ns.RollingMarketValue.Get({ dbKey })
-  -- Items no recorded recipe makes return after one lookup, so only craftable rows cost more.
-  local craft = ns.Crafting.GetCostForItemID(itemID)
-  local craftIsKnown = craft ~= nil and not craft.isUnknown
-  ---@cast craft ArbitrageCraftingPlan?
+  local craftCost, craftCostIsUnknown, craftCostIsUncertain = CraftFields(itemID)
   local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
   local isEquippable = equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE"
   local listed = ns.Database.GetListedIn(item, firstDay)
@@ -215,9 +234,9 @@ local function BuildRow(dbKey, itemID, link, firstDay)
     market and market.value,
     market and market.isUncertain or nil,
     ns.Database.GetLatestBuyout(dbKey),
-    craftIsKnown and math.floor(craft.cost + 0.5) or nil,
-    craft ~= nil and not craftIsKnown or nil,
-    craftIsKnown and craft.isUncertain or nil,
+    craftCost,
+    craftCostIsUnknown,
+    craftCostIsUncertain,
     ns.Database.GetLastSeen(dbKey),
     nil, -- searchName
     nil, -- quality
@@ -327,6 +346,9 @@ local function BuildRows()
     local row = itemID and not hasVariants[dbKey] and BuildRow(dbKey, itemID, isVariant and link or nil, firstDay)
     if row then
       built[#built + 1] = row
+      if row[Field.craftCost] or row[Field.craftCostIsUnknown] then
+        craftedItems[itemID] = true
+      end
       local classID, subClassID, slot = row[Field.classID], row[Field.subClassID], row[Field.slot]
       if classID then
         local subclasses = buildingFacets.subclasses[classID] or {}
@@ -432,10 +454,11 @@ end
 
 local function StartBuild()
   ns.Profile.Start(JOB, "Reading rows")
-  isStale = false
+  stale = nil
   unloaded = {}
   buildingFacets = { subclasses = {}, slots = {}, qualities = {}, stats = {} }
   building = {}
+  craftedItems = {}
   requestQueue = {}
   requestIndex = 1
   worker = coroutine.create(Read)
@@ -446,7 +469,7 @@ end
 -- Returns the latest rows, rebuilding them in the background when the database has changed since.
 ---@return ArbitrageDatabaseIndexResult
 function ns.DatabaseIndex.Get()
-  if isStale then
+  if stale == "rows" then
     StartBuild()
   end
 
@@ -469,11 +492,58 @@ function ns.DatabaseIndex.HasGrey(list)
   return listsWithGrey[list] == true
 end
 
--- Marks the rows out of date after scans, recipes, or vendor prices change. A showing panel
--- rebuilds them and shows the old rows meanwhile; a hidden one shows nothing, so they're let go
--- and read again when it shows.
+-- Where the rows of an item begin, which sit together in order of item ID, or where they would.
+---@param itemID number
+---@return number index
+local function FirstRowOf(itemID)
+  local low, high = 1, #rows + 1
+  while low < high do
+    local middle = math.floor((low + high) / 2)
+    if rows[middle].itemID < itemID then
+      low = middle + 1
+    else
+      high = middle
+    end
+  end
+  return low
+end
+
+-- Works out craft costs again, in the latest rows, when recipes or vendor prices have changed since
+-- they were read. Rows a read is about to replace wait for the new ones. Looks up the few crafted
+-- items' rows, since checking each of 55,000 took 13 ms rather than 4.
+---@return boolean updated
+function ns.DatabaseIndex.UpdateCrafts()
+  if stale ~= "crafts" or rows == nil or rows ~= building then
+    return false
+  end
+  stale = nil
+
+  for _, output in ipairs(ns.RecipeBook.GetCraftableOutputs()) do
+    craftedItems[output.outputItemID] = true
+  end
+  for itemID in pairs(craftedItems) do
+    local index = FirstRowOf(itemID)
+    local row = rows[index]
+    while row and row.itemID == itemID do
+      row[Field.craftCost], row[Field.craftCostIsUnknown], row[Field.craftCostIsUncertain] = CraftFields(itemID)
+      index = index + 1
+      row = rows[index]
+    end
+  end
+  return true
+end
+
+-- Marks craft costs out of date after recipes or vendor prices change, which move nothing else in a
+-- row. A hidden panel catches up when it shows.
+function ns.DatabaseIndex.InvalidateCrafts()
+  stale = stale or "crafts"
+  ns.DatabasePanel.Refresh(true)
+end
+
+-- Marks every row out of date, as after a scan. A showing panel rebuilds them and shows the old rows
+-- meanwhile; a hidden one shows nothing, so they're let go and read again when it shows.
 function ns.DatabaseIndex.Invalidate()
-  isStale = true
+  stale = "rows"
   worker = nil
   if not ns.DatabasePanel.IsShown() then
     rows, facets, building = nil, nil, {}

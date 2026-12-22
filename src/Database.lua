@@ -1015,6 +1015,7 @@ end
 
 ---@param itemID number
 ---@param unitPrice number
+---@return boolean changed whether it beat the price kept, if any
 function ns.Database.RecordVendorPrice(itemID, unitPrice)
   if
     type(itemID) ~= "number"
@@ -1022,10 +1023,15 @@ function ns.Database.RecordVendorPrice(itemID, unitPrice)
     or type(unitPrice) ~= "number"
     or not (unitPrice > 0 and unitPrice < math.huge)
   then
-    return
+    return false
   end
   local key = tostring(itemID)
-  vendorPrices[key] = math.min(vendorPrices[key] or unitPrice, unitPrice)
+  local kept = vendorPrices[key]
+  if kept and kept <= unitPrice then
+    return false
+  end
+  vendorPrices[key] = unitPrice
+  return true
 end
 
 ---@param itemID number

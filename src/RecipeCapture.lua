@@ -172,7 +172,7 @@ local function CaptureProfession()
   ns.OpportunityPanel.Refresh()
   ns.HandInPanel.Refresh()
   ns.CraftingWindow.Refresh()
-  ns.DatabaseIndex.Invalidate()
+  ns.DatabaseIndex.InvalidateCrafts()
 
   ReportNewRecipes(characterName, professionName, previous and previous.recipes, recipes)
 
@@ -242,7 +242,7 @@ local function PruneLearnedProfessions()
     ns.OpportunityPanel.Refresh()
     ns.HandInPanel.Refresh()
     ns.CraftingWindow.Refresh()
-    ns.DatabaseIndex.Invalidate()
+    ns.DatabaseIndex.InvalidateCrafts()
   end
 end
 

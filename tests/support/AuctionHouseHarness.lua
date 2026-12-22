@@ -1523,6 +1523,14 @@ return function()
       GetUnlearnedRecipes = function(itemID)
         return unlearnedRecipes[itemID] or {}
       end,
+      -- Like the real lookup, every item with a crafting cost, priced or not, has a recipe.
+      GetCraftableOutputs = function()
+        local outputs = {}
+        for itemID in pairs(craftingCosts) do
+          outputs[#outputs + 1] = { outputItemID = itemID, sources = {} }
+        end
+        return outputs
+      end,
     },
     Realm = {
       GetName = function()

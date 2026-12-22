@@ -540,6 +540,15 @@ describe("ItemDetails", function()
       assert.is_false(details:IsShown())
     end)
 
+    it("follows a vendor's new price for a material", function()
+      setfenv(1, environment)
+      OpenDatabaseTab()
+      FindRow("100"):Click()
+      harness.scanCraftingCosts[100].cost = 1234
+      harness.ns.DatabaseIndex.InvalidateCrafts()
+      assert.are.equal("12s 34c", ReadBody(details).values["Current Craft Cost"])
+    end)
+
     it("scrolls back to the top for another item, but not when the same item refreshes", function()
       setfenv(1, environment)
       OpenDatabaseTab()
