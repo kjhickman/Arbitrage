@@ -5,6 +5,7 @@
 ### Addon
 
 - Open the Database tab right away after a vendor or profession window, instead of reading every price again.
+- Stop reading prices for the Database tab while it's closed, and pick up where it left off when you return.
 
 ## v1.0.2
 

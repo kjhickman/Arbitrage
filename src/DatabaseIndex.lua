@@ -405,10 +405,25 @@ local function RequestNames()
   requestIndex = last + 1
 end
 
+-- Whether rows or gear stats are still to be read, or item data to be asked for.
+---@return boolean
+local function HasWork()
+  return worker ~= nil or requestIndex <= #requestQueue
+end
+
 local ScheduleTick
 
 local function Tick()
   tickScheduled = false
+  -- Nobody sees a hidden tab's rows, so the read waits where it is until the tab shows. Rows it was
+  -- going to replace are let go, as Invalidate does.
+  if not ns.DatabasePanel.IsShown() then
+    if rows ~= building then
+      rows, facets = nil, nil
+      ns.DatabasePanel.Refresh()
+    end
+    return
+  end
 
   local activeWorker = worker
   if activeWorker then
@@ -440,7 +455,7 @@ local function Tick()
   end
 
   RequestNames()
-  if worker or requestIndex <= #requestQueue then
+  if HasWork() then
     ScheduleTick()
   end
 end
@@ -466,11 +481,14 @@ local function StartBuild()
   ns.Profile.Pause(JOB)
 end
 
--- Returns the latest rows, rebuilding them in the background when the database has changed since.
+-- Returns the latest rows, rebuilding them in the background when the database has changed since, or
+-- picking up a read that stopped as the tab hid.
 ---@return ArbitrageDatabaseIndexResult
 function ns.DatabaseIndex.Get()
   if stale == "rows" then
     StartBuild()
+  elseif HasWork() then
+    ScheduleTick()
   end
 
   return {

@@ -57,6 +57,7 @@ The established shape, in `Scan.lua` and `DatabaseIndex.lua`:
 - A coroutine per job, resumed once a frame with `workerDeadline = debugprofilestop() + ns.Config.Get("scanWorkBudget")`. The player sets the budget, 4–20 ms, default 10, as **Scan Work Per Frame**.
 - `Checkpoint()` yields once the deadline passes. Call it between items, not inside per-item inner loops. A per-frame row cap backs up the deadline (`MAX_REPLICATE_ROWS_PER_FRAME = 2000`).
 - A generation counter or identity check drops a worker that's been replaced (`if scanWorker ~= activeWorker then return end`). On error, `Reset()`, then `error(message, 0)`.
+- A job only a panel needs stops while the panel is hidden and continues when it shows, as `DatabaseIndex`'s `Tick` does.
 - Writing results and applying them to the view happen in separate frames, so nothing reads half-applied state.
 - Every long job reports to `ns.Profile`: `Start(job, stage)`, `Stage`, `Resume(job, clock)` and `Pause(job)` around each resume, `Size(job, count, unit)`, `Finish(job)`. Add new jobs to `JOB_ORDER` in `Profile.lua` and a scenario to `scripts/bench/Bench.lua`.
 
