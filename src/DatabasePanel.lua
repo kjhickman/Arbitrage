@@ -210,8 +210,17 @@ function ns.DatabasePanel.IsShown()
   return entry ~= nil and entry.panel:IsShown()
 end
 
+-- Sorts rows as the table will show them, pausing at checkpoints, for Refresh to show.
+---@param rows ArbitrageDatabaseRow[]
+---@param checkpoint fun()
+---@return ArbitrageSortedItems
+function ns.DatabasePanel.SortAhead(rows, checkpoint)
+  return entry.table.SortAhead(rows, checkpoint)
+end
+
 ---@param retainScrollPosition boolean?
-function ns.DatabasePanel.Refresh(retainScrollPosition)
+---@param sortedRows ArbitrageSortedItems? new rows, sorted ahead
+function ns.DatabasePanel.Refresh(retainScrollPosition, sortedRows)
   if not entry then
     return
   end
@@ -249,9 +258,12 @@ function ns.DatabasePanel.Refresh(retainScrollPosition)
   end
   if ns.DatabaseIndex.UpdateCrafts() then
     entry.table.ColumnChanged("craftCost")
+    if sortedRows and sortedRows.sortKey == "craftCost" then
+      sortedRows = nil
+    end
   end
   tableRows = rows
-  local visibleCount = entry.table.SetItems(rows, retainScrollPosition, filter)
+  local visibleCount = entry.table.SetItems(rows, retainScrollPosition, filter, sortedRows)
   ShowActiveFilters()
 
   local emptyMessage

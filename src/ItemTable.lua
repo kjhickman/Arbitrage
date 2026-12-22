@@ -74,12 +74,20 @@ ns.ItemTable = {}
 
 ---@class ArbitrageItemTable
 ---@field frame Frame
----@field SetItems fun(newItems: ArbitrageItemTableItem[], retainScrollPosition: boolean?, filter: (fun(item: ArbitrageItemTableItem): boolean)?): number
+---@field SetItems fun(newItems: ArbitrageItemTableItem[], retainScrollPosition: boolean?, filter: (fun(item: ArbitrageItemTableItem): boolean)?, sortedItems: ArbitrageSortedItems?): number
+---@field SortAhead fun(newItems: ArbitrageItemTableItem[], checkpoint: fun()): ArbitrageSortedItems sorts a long list over several frames, for SetItems to take
 ---@field SetEmptyMessage fun(message: string?)
 ---@field HandleItemInfoReceived fun(itemID: number, success: boolean)
 ---@field Select fun(item: ArbitrageItemTableItem?)
 ---@field ColumnChanged fun(key: string) redraws after the items' values in a column changed in place; SetItems then sorts and filters by them
 ---@field Release fun() empties the table and lets go of its items, keeping the selection for the next ones
+
+-- Items sorted before a table shows them, and the sort they're in, since a player can choose another
+-- meanwhile.
+---@class ArbitrageSortedItems
+---@field items ArbitrageItemTableItem[]
+---@field sortKey string
+---@field sortAscending boolean
 
 -- What a player chose for a table's columns: their order, which show, their widths, and the sort.
 ---@class ArbitrageColumnLayout
@@ -128,6 +136,8 @@ local NO_ROOM = "Not enough room. Hide or narrow another column first."
 local MAX_EXACT = 2 ^ 53
 -- Names carry their rank as seven digits, so a table sorts up to this many items by name that way.
 local NAME_RANKS = 10000000
+-- Values sorted in one call when sorting over several frames; about a millisecond's worth.
+local SORT_RUN = 2048
 local GOLD_ICON = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12:2:0|t"
 local SILVER_ICON = "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12:2:0|t"
 local COPPER_ICON = "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12:2:0|t"
@@ -198,6 +208,49 @@ end
 ---@return string?
 function ns.ItemTable.FormatOptionalMoney(value)
   return value and ns.ItemTable.FormatMoney(value)
+end
+
+-- Sorts numbers or strings a run at a time, then merges the runs, pausing between runs and while
+-- merging: one sort of tens of thousands can't pause, and takes a frame of its own.
+---@param values (number|string)[]
+---@param checkpoint fun() yields once the frame's time is used up
+---@return (number|string)[]
+function ns.ItemTable.SortInRuns(values, checkpoint)
+  local runs = {}
+  for first = 1, #values, SORT_RUN do
+    local run = {}
+    for index = first, math.min(first + SORT_RUN - 1, #values) do
+      run[#run + 1] = values[index]
+    end
+    table.sort(run)
+    runs[#runs + 1] = run
+    checkpoint()
+  end
+  while #runs > 1 do
+    local merged = {}
+    for index = 1, #runs, 2 do
+      local left, right = runs[index], runs[index + 1]
+      if right then
+        local run, leftAt, rightAt = {}, 1, 1
+        local leftCount, rightCount = #left, #right
+        for position = 1, leftCount + rightCount do
+          local leftValue, rightValue = left[leftAt], right[rightAt]
+          if rightValue == nil or (leftValue ~= nil and leftValue <= rightValue) then
+            run[position], leftAt = leftValue, leftAt + 1
+          else
+            run[position], rightAt = rightValue, rightAt + 1
+          end
+          if position % SORT_RUN == 0 then
+            checkpoint()
+          end
+        end
+        left = run
+      end
+      merged[#merged + 1] = left
+    end
+    runs = merged
+  end
+  return runs[1] or {}
 end
 
 ---@param fontString FontString
@@ -578,16 +631,17 @@ function ns.ItemTable.Create(parent, options)
   end
 
   ---@param item ArbitrageItemTableItem
+  ---@param key string
   ---@return string|number?
-  local function GetSortValue(item)
-    if sortKey == "item" then
+  local function GetSortValue(item, key)
+    if key == "item" then
       if options.sortName then
         return options.sortName(item)
       end
       local itemName = C_Item.GetItemInfo(item.link or item.itemID)
       return itemName and string.lower(itemName)
     end
-    return item[columnsByKey[sortKey].field or sortKey]
+    return item[columnsByKey[key].field or key]
   end
 
   ---@param left ArbitrageItemTableItem
@@ -612,32 +666,46 @@ function ns.ItemTable.Create(parent, options)
     row.selectedHighlight:SetShown(selected ~= nil and row.item ~= nil and IsSameItem(row.item, selected))
   end
 
+  ---@param list ArbitrageItemTableItem[]
   ---@return ArbitrageItemTableItem[]
-  local function RankItems()
+  local function RankItems(list)
     if options.identityOrdered then
-      return source
+      return list
     end
     local ranked = {}
-    for index, item in ipairs(source) do
+    for index, item in ipairs(list) do
       ranked[index] = item
     end
     table.sort(ranked, IdentityBefore)
     return ranked
   end
 
-  -- Sorts by the sort column's value, items without one last, and items that sort alike in rank
+  -- Sorts by a column's value, items without one last, and items that sort alike in rank
   -- order. Lua sorts numbers and strings several times faster without a comparator to call, so
   -- each value is packed with its rank into one number, or names into one string, whose order is
-  -- the one wanted. Values that don't pack exactly, such as fractions, take a comparator instead.
+  -- the one wanted. Values that don't pack exactly, such as fractions, take a comparator instead,
+  -- which sorts them in one go even when given a checkpoint to pause at.
+  ---@param ranked ArbitrageItemTableItem[] in identity order
+  ---@param key string
+  ---@param ascending boolean
+  ---@param checkpoint fun()?
   ---@return ArbitrageItemTableItem[]
-  local function SortItems()
-    byRank = byRank or RankItems()
-    local count = #byRank
+  local function SortItems(ranked, key, ascending, checkpoint)
+    local count = #ranked
+    ---@param keys (number|string)[]
+    ---@return (number|string)[]
+    local function SortKeys(keys)
+      if checkpoint then
+        return ns.ItemTable.SortInRuns(keys, checkpoint)
+      end
+      table.sort(keys)
+      return keys
+    end
     -- Read each value once; a name sort would otherwise look items up on every comparison.
     local values, missing = {}, {}
     local valueType
     for rank = 1, count do
-      local value = GetSortValue(byRank[rank])
+      local value = GetSortValue(ranked[rank], key)
       if value == nil then
         missing[#missing + 1] = rank
       else
@@ -647,6 +715,9 @@ function ns.ItemTable.Create(parent, options)
         elseif valueType ~= type(value) then
           valueType = "mixed"
         end
+      end
+      if checkpoint and rank % SORT_RUN == 0 then
+        checkpoint()
       end
     end
 
@@ -669,16 +740,21 @@ function ns.ItemTable.Create(parent, options)
 
     local ranks = {}
     if packs and valueType == "number" then
-      local keys, sign = {}, sortAscending and 1 or -1
+      local keys, sign = {}, ascending and 1 or -1
       for rank = 1, count do
         local value = values[rank]
         if value then
           keys[#keys + 1] = sign * value * scale + rank
         end
+        if checkpoint and rank % SORT_RUN == 0 then
+          checkpoint()
+        end
       end
-      table.sort(keys)
-      for index, key in ipairs(keys) do
-        ranks[index] = key % scale
+      for index, packed in ipairs(SortKeys(keys)) do
+        ranks[index] = packed % scale
+        if checkpoint and index % SORT_RUN == 0 then
+          checkpoint()
+        end
       end
     elseif packs then
       -- Sorted ascending and read back in reverse for a descending sort, so a tie's ranks are
@@ -687,15 +763,21 @@ function ns.ItemTable.Create(parent, options)
       for rank = 1, count do
         local value = values[rank]
         if value then
-          keys[#keys + 1] = value .. "\1" .. string.format("%07d", sortAscending and rank or NAME_RANKS - rank)
+          keys[#keys + 1] = value .. "\1" .. string.format("%07d", ascending and rank or NAME_RANKS - rank)
+        end
+        if checkpoint and rank % SORT_RUN == 0 then
+          checkpoint()
         end
       end
-      table.sort(keys)
+      keys = SortKeys(keys)
       local total = #keys
       for index = 1, total do
-        local key = keys[sortAscending and index or total + 1 - index]
-        local written = tonumber(key:sub(-7))
-        ranks[index] = sortAscending and written or NAME_RANKS - written
+        local packed = keys[ascending and index or total + 1 - index]
+        local written = tonumber(packed:sub(-7))
+        ranks[index] = ascending and written or NAME_RANKS - written
+        if checkpoint and index % SORT_RUN == 0 then
+          checkpoint()
+        end
       end
     else
       for rank = 1, count do
@@ -708,16 +790,19 @@ function ns.ItemTable.Create(parent, options)
         if leftValue == rightValue then
           return left < right
         end
-        return sortAscending == (leftValue < rightValue)
+        return ascending == (leftValue < rightValue)
       end)
     end
 
     local list = {}
     for index, rank in ipairs(ranks) do
-      list[index] = byRank[rank]
+      list[index] = ranked[rank]
+      if checkpoint and index % SORT_RUN == 0 then
+        checkpoint()
+      end
     end
     for _, rank in ipairs(missing) do
-      list[#list + 1] = byRank[rank]
+      list[#list + 1] = ranked[rank]
     end
     return list
   end
@@ -852,7 +937,8 @@ function ns.ItemTable.Create(parent, options)
     ns.Profile.Size(job, #source, "rows")
     local shownItems = items
     if not sorted then
-      sorted = SortItems()
+      byRank = byRank or RankItems(source)
+      sorted = SortItems(byRank, sortKey, sortAscending)
       ns.Profile.Stage(job, "Filtering")
     end
     if filter then
@@ -1386,11 +1472,14 @@ function ns.ItemTable.Create(parent, options)
   return {
     frame = tableBackground,
     -- Shows the items passing the filter, if any, and returns how many there are.
-    SetItems = function(newItems, retainScrollPosition, newFilter)
+    SetItems = function(newItems, retainScrollPosition, newFilter, sortedItems)
       local selectionChanged = false
       if newItems ~= source then
         source = newItems
         sorted, byRank = nil, nil
+        if sortedItems and sortedItems.sortKey == sortKey and sortedItems.sortAscending == sortAscending then
+          sorted = sortedItems.items
+        end
         selectionChanged = FollowSelection()
       end
       filter = newFilter
@@ -1399,6 +1488,14 @@ function ns.ItemTable.Create(parent, options)
         options.onSelect(selected)
       end
       return #items
+    end,
+    SortAhead = function(newItems, checkpoint)
+      local key, ascending = sortKey, sortAscending
+      return {
+        items = SortItems(RankItems(newItems), key, ascending, checkpoint),
+        sortKey = key,
+        sortAscending = ascending,
+      }
     end,
     ColumnChanged = function(key)
       if key == sortKey then
