@@ -86,11 +86,12 @@ The established shape, in `Scan.lua` and `DatabaseIndex.lua`:
 - Sorting packs each row's key into one number, or a string with a zero-padded rank, so `table.sort` runs without a comparator.
 - Filtering narrows the sorted list without sorting again. A redraw is skipped when the shown items didn't change.
 - Rows initialize once (`arbitrageInitialized`), cells are created the first time their column shows, and only visible rows request item data.
-- Opportunities prices nothing while no panel is visible, and the Database tab lets its rows go when prices change while it's hidden.
+- Opportunities prices nothing while no panel is visible, and the Database tab lets its rows go when a scan changes prices while it's hidden.
+- Recipes and vendor prices only move craft costs, so they call `DatabaseIndex.InvalidateCrafts()`, which updates rows in place. Only a scan needs `Invalidate()`, which reads every row again.
 
 ## Measuring
 
-- `just bench` runs the addon's files in a fake client (`scripts/bench/Client.lua`) on synthetic data shaped like one player's (`scripts/bench/Data.lua`). It covers login, a Full Scan, a Quick Scan, the Opportunities and Database tabs, sorting and searching, and the `/arb profile bench` lookups.
+- `just bench` runs the addon's files in a fake client (`scripts/bench/Client.lua`) on synthetic data shaped like one player's (`scripts/bench/Data.lua`). It covers login, a Full Scan, a Quick Scan, the Opportunities and Database tabs, sorting and searching, a vendor visit, and the `/arb profile bench` lookups.
 - For any change to a hot path:
 
 ```sh
@@ -100,7 +101,7 @@ just bench --runs 5 --compare .bench/baseline.lua
 
 - `--compare` exits 1 when a figure got more than 15% and 2 ms slower, or more than 2% and 0.25 MB bigger. One run wanders by about 10%, so compare medians. `.bench/` is gitignored.
 - `--saved` and `--data` (or `ARBITRAGE_SAVED_VARIABLES` and `ARBITRAGE_DATA`) run it on a real `SavedVariables/Arbitrage.lua` and `Arbitrage_Data/Database.lua`, read only.
-- **Not covered by the bench:** item tooltips, the profession, trainer and What's Training windows, the shopping list, vendor visits, recipe capture. Changes there need a new scenario or an in-game check.
+- **Not covered by the bench:** item tooltips, the profession, trainer and What's Training windows, the shopping list, recipe capture. Changes there need a new scenario or an in-game check.
 - In game: `/arb profile` shows each job's last run; `/arb profile trace` adds memory at every stage (and hitches); `/arb profile gc`; `/arb profile bench` runs the lookup benchmarks.
 - Bench numbers come from desktop Lua 5.1; the client is slower and its tables take about a third more memory.
 
@@ -125,5 +126,5 @@ Found on 2026-12-02. Don't make these worse; when one is fixed, delete its line.
 - `Database.GetStatus()` walks every item, on every Opportunities refresh and while the scan button's tooltip is open.
 - `Opportunities.Get` prices every craft in one frame, twice with a Profession or Crafter filter, without memoizing reagent prices.
 - `RollingMarketValue.Get({ tostring(id) })` allocates about 0.8 KB a call; `RecipeBook.GetRecipes` and friends return a new `{}` on a miss; `Disenchant.IsAvailable` loops characters on every call.
-- `Vendor.CacheMerchantPrices` reports a change on every merchant event; `TRADE_SKILL_LIST_UPDATE` rebuilds the recipe index and three panels per event; `DatabasePanel` handles both item-load events, so twice per load.
+- `TRADE_SKILL_LIST_UPDATE` rebuilds the recipe index and three panels per event; `DatabasePanel` handles both item-load events, so twice per load.
 - `TrainerWindow` re-prices each row on every update; `ItemTable`'s `PopulateRow` allocates a table per row draw.

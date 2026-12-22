@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Addon
+
+- Open the Database tab right away after a vendor or profession window, instead of reading every price again.
+
 ## v1.0.2
 
 ### Addon

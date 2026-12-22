@@ -247,6 +247,9 @@ function ns.DatabasePanel.Refresh(retainScrollPosition)
       return not row[isIgnored] and MatchesSearch(row, query, queryID) and (matcher == nil or matcher(row))
     end
   end
+  if ns.DatabaseIndex.UpdateCrafts() then
+    entry.table.ColumnChanged("craftCost")
+  end
   tableRows = rows
   local visibleCount = entry.table.SetItems(rows, retainScrollPosition, filter)
   ShowActiveFilters()

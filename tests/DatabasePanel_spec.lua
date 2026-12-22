@@ -723,6 +723,143 @@ describe("DatabasePanel", function()
     assert.are.same({ "100", "400", "200", "equip:300:12722" }, VisibleKeys())
   end)
 
+  describe("when a vendor's prices or a character's recipes change", function()
+    local reads
+
+    before_each(function()
+      setfenv(1, environment)
+      reads = 0
+      local GetItemKeys = harness.ns.Database.GetItemKeys
+      harness.ns.Database.GetItemKeys = function()
+        reads = reads + 1
+        return GetItemKeys()
+      end
+    end)
+
+    -- Reads on until this many rows' crafts are priced, a step a frame.
+    local function ReadRows(count)
+      harness.SetProfileStep(10)
+      local GetCost, priced = harness.ns.Crafting.GetCostForItemID, 0
+      harness.ns.Crafting.GetCostForItemID = function(...)
+        priced = priced + 1
+        return GetCost(...)
+      end
+      while priced < count do
+        harness.RunTimers()
+      end
+      harness.ns.Crafting.GetCostForItemID = GetCost
+    end
+
+    local function CraftCosts()
+      local costs = {}
+      for _, row in ipairs(components.scrollBox.frames) do
+        if row:IsShown() then
+          costs[row.item.dbKey] = harness.PlainMoney(row.craftCost.text)
+        end
+      end
+      return costs
+    end
+
+    -- The flask gets cheaper, nobody makes the bar any more, and the sword gains a recipe.
+    local function ChangeCrafts()
+      harness.craftingCosts[100] = { cost = 4000, isUncertain = true, reasons = { "limited days" }, leaves = {} }
+      harness.craftingCosts[200] = nil
+      harness.craftingCosts[300] = { cost = 9900, isUncertain = false, reasons = {}, leaves = {} }
+      harness.ns.DatabaseIndex.InvalidateCrafts()
+    end
+    local CHANGED = { ["100"] = "40s 00c", ["200"] = "—", ["equip:300:12722"] = "99s 00c", ["400"] = "75s 11c" }
+
+    it("shows the new craft costs at once without reading the database again", function()
+      setfenv(1, environment)
+      OpenDatabaseTab()
+      harness.RunAllTimers()
+      ChangeCrafts()
+
+      assert.are.same(CHANGED, CraftCosts())
+      assert.are.equal(0.82, FindRow("100").craftCost.textColor[2], "marks a cost that became an estimate")
+      assert.are.equal(0, #harness.timers, "has nothing left to do")
+      assert.are.equal(1, reads)
+    end)
+
+    it("sorts and filters by the new craft costs", function()
+      setfenv(1, environment)
+      OpenDatabaseTab()
+      harness.RunAllTimers()
+      components.headers["Typical Craft Cost"]:Click()
+      assert.are.same({ "400", "100", "200", "equip:300:12722" }, VisibleKeys())
+      ChangeCrafts()
+      assert.are.same({ "equip:300:12722", "400", "100", "200" }, VisibleKeys())
+
+      ARBITRAGE_CONFIG.databaseFilters = { craftable = true }
+      harness.ns.DatabaseFilters.Init()
+      harness.ns.DatabasePanel.Refresh()
+      assert.are.same({ "equip:300:12722", "400", "100" }, VisibleKeys())
+      harness.craftingCosts[400] = nil
+      harness.ns.DatabaseIndex.InvalidateCrafts()
+      assert.are.same({ "equip:300:12722", "100" }, VisibleKeys())
+    end)
+
+    it("prices nothing while the tab is hidden, then catches up as it shows", function()
+      setfenv(1, environment)
+      OpenDatabaseTab()
+      harness.RunAllTimers()
+      _G.ArbitrageWindow.Tabs[1]:Click()
+      local GetCost, lookups = harness.ns.Crafting.GetCostForItemID, 0
+      harness.ns.Crafting.GetCostForItemID = function(...)
+        lookups = lookups + 1
+        return GetCost(...)
+      end
+      ChangeCrafts()
+      harness.ns.DatabaseIndex.InvalidateCrafts()
+      assert.are.equal(0, lookups)
+
+      _G.ArbitrageWindow.Tabs[2]:Click()
+      assert.are.same(CHANGED, CraftCosts())
+      assert.is_true(lookups > 0)
+      assert.are.equal(1, reads)
+    end)
+
+    it("prices rows already read when they change partway through a read", function()
+      setfenv(1, environment)
+      OpenDatabaseTab()
+      ReadRows(2)
+      ChangeCrafts()
+      assert.are.equal("Reading the price database...", EmptyMessage())
+
+      harness.RunAllTimers()
+      assert.are.same(CHANGED, CraftCosts())
+      assert.are.equal(1, reads, "without starting over")
+    end)
+
+    it("prices the new rows, not only the old ones showing, when a reread is under way", function()
+      setfenv(1, environment)
+      OpenDatabaseTab()
+      harness.RunAllTimers()
+      harness.ns.DatabaseIndex.Invalidate()
+      ReadRows(2)
+      ChangeCrafts()
+
+      harness.RunAllTimers()
+      assert.are.same(CHANGED, CraftCosts())
+      assert.are.equal(2, reads)
+    end)
+
+    it("still reads a scan's prices when a vendor visit follows it", function()
+      setfenv(1, environment)
+      OpenDatabaseTab()
+      harness.RunAllTimers()
+      _G.ArbitrageWindow.Tabs[1]:Click()
+      harness.marketValues["100"] = { value = 9000, scanCount = 7, isUncertain = false, reasons = {} }
+      harness.ns.DatabaseIndex.Invalidate()
+      ChangeCrafts()
+
+      _G.ArbitrageWindow.Tabs[2]:Click()
+      harness.RunAllTimers()
+      assert.are.equal("90s 00c", harness.PlainMoney(FindRow("100").marketValue.text))
+      assert.are.same(CHANGED, CraftCosts())
+    end)
+  end)
+
   it("explains an empty database", function()
     setfenv(1, environment)
     for dbKey in pairs(harness.databaseItems) do

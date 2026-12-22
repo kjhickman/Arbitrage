@@ -78,6 +78,7 @@ ns.ItemTable = {}
 ---@field SetEmptyMessage fun(message: string?)
 ---@field HandleItemInfoReceived fun(itemID: number, success: boolean)
 ---@field Select fun(item: ArbitrageItemTableItem?)
+---@field ColumnChanged fun(key: string) redraws after the items' values in a column changed in place; SetItems then sorts and filters by them
 ---@field Release fun() empties the table and lets go of its items, keeping the selection for the next ones
 
 -- What a player chose for a table's columns: their order, which show, their widths, and the sort.
@@ -815,6 +816,13 @@ function ns.ItemTable.Create(parent, options)
   -- Made with the rows, once everything that draws them is.
   local scrollBox, SetEmptyMessage
 
+  -- Fills in the rows on screen again, without replacing them as a new list would.
+  local function RedrawRows()
+    scrollBox:ForEachFrame(function(row)
+      PopulateRow(row, row.item)
+    end)
+  end
+
   ---@param left ArbitrageItemTableItem[]
   ---@param right ArbitrageItemTableItem[]
   ---@return boolean
@@ -1392,6 +1400,15 @@ function ns.ItemTable.Create(parent, options)
       end
       return #items
     end,
+    ColumnChanged = function(key)
+      if key == sortKey then
+        sorted = nil
+      end
+      RedrawRows()
+      if selected and options.onSelect then
+        options.onSelect(selected)
+      end
+    end,
     Release = function()
       HideItemTooltip()
       source, sorted, byRank, filter = nil, nil, nil, nil
@@ -1411,9 +1428,7 @@ function ns.ItemTable.Create(parent, options)
           sorted = nil
           RenderRows(true)
         else
-          scrollBox:ForEachFrame(function(row)
-            PopulateRow(row, row.item)
-          end)
+          RedrawRows()
         end
       end
     end,
