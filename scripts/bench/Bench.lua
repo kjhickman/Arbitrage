@@ -372,7 +372,40 @@ local function RunOnce(options)
     ns.Window.Toggle()
   end)
 
-  -- A scan or a vendor visit changes prices while the window is closed, as it does in play.
+  local function OpenDatabaseTab()
+    ns.Window.Toggle()
+    local tab = _G.ArbitrageWindowTab2
+    tab:GetScript("OnClick")(tab)
+  end
+
+  local function ReopenDatabaseTab()
+    OpenDatabaseTab()
+    client.Settle()
+    ns.Window.Toggle()
+  end
+
+  -- A vendor sells a crafting material for less than any price recorded, then for the same again.
+  local craft = ns.RecipeBook.GetCraftableOutputs()[1].outputItemID
+  local material = ns.RecipeBook.GetRecipes(craft)[1].reagents[1].itemID
+  client.SetMerchant({ { itemID = material, price = 1 } })
+  for _, visit in ipairs({ "Vendor with a new price", "Same vendor again" }) do
+    Scenario(visit, {}, function()
+      client.FireEvent("MERCHANT_SHOW")
+      client.Settle()
+    end)
+    Scenario(visit .. ", then Database tab", { "Database Index", "Database Table" }, ReopenDatabaseTab)
+  end
+  client.SetMerchant({})
+
+  -- Everything after the window closes is work nobody sees.
+  ns.DatabaseIndex.Invalidate()
+  OpenDatabaseTab()
+  client.RunFrames(2)
+  ns.Window.Toggle()
+  Scenario("Database tab closed mid-read", {}, client.Settle)
+  Scenario("Database tab opened mid-read", { "Database Index", "Database Table" }, ReopenDatabaseTab)
+
+  -- A scan changes prices while the window is closed, as it does in play.
   Scenario("Prices change while closed", {}, function()
     ns.DatabaseIndex.Invalidate()
     client.Settle()

@@ -321,6 +321,7 @@ function Client.Install(options)
     pending = {},
     pendingSet = {},
     auctionHouseOpen = false,
+    merchant = {},
   }
   local cached, gearItems, greyItems = client.cached, options.gearItems, options.greyItems
 
@@ -475,6 +476,11 @@ function Client.Install(options)
     client.auctionHouseOpen = open
   end
 
+  -- What the open merchant sells without limit: a list of { itemID, price } in copper.
+  function client.SetMerchant(offers)
+    client.merchant = offers
+  end
+
   -- Globals --------------------------------------------------------------------------------------
 
   local function Color(r, g, b)
@@ -496,7 +502,17 @@ function Client.Install(options)
   TooltipUtil = NewStandIn()
   C_TooltipInfo = NewStandIn()
   C_TradeSkillUI = NewStandIn()
-  C_MerchantFrame = NewStandIn()
+  C_MerchantFrame = {
+    GetItemInfo = function(index)
+      return {
+        price = client.merchant[index].price,
+        stackCount = 1,
+        numAvailable = -1,
+        isPurchasable = true,
+        hasExtendedCost = false,
+      }
+    end,
+  }
   C_GameRules = NewStandIn()
   C_AddOns = NewStandIn()
   Professions = NewStandIn()
@@ -638,7 +654,10 @@ function Client.Install(options)
     return 0, 0
   end
   function GetMerchantNumItems()
-    return 0
+    return #client.merchant
+  end
+  function GetMerchantItemID(index)
+    return client.merchant[index].itemID
   end
   GetProfessions = Noop
 
