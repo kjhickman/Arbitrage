@@ -708,19 +708,92 @@ describe("DatabasePanel", function()
     assert.is_true(FindRow("100").selectedHighlight:IsShown())
   end)
 
-  it("lets go of the rows it showed when a read finishes after the tab is hidden", function()
+  -- Counts the rows read, by the price each asks for once.
+  local function CountRowsRead()
+    local GetLastSeen, count = harness.ns.Database.GetLastSeen, 0
+    harness.ns.Database.GetLastSeen = function(...)
+      count = count + 1
+      return GetLastSeen(...)
+    end
+    return function()
+      return count
+    end
+  end
+
+  it("stops reading while the tab is hidden and picks up where it left off", function()
+    setfenv(1, environment)
+    local RowsRead = CountRowsRead()
+    harness.SetProfileStep(10)
+    OpenDatabaseTab()
+    repeat
+      harness.RunTimers()
+    until RowsRead() == 2
+    _G.ArbitrageWindow.Tabs[1]:Click()
+    harness.RunAllTimers()
+    assert.are.equal(2, RowsRead())
+
+    _G.ArbitrageWindow.Tabs[2]:Click()
+    assert.are.equal("Reading the price database...", EmptyMessage())
+    harness.RunAllTimers()
+    assert.are.same({ "100", "400", "200", "equip:300:12722" }, VisibleKeys())
+    assert.are.equal(4, RowsRead(), "reads each row once")
+  end)
+
+  it("asks for no item data while the tab is hidden, then asks for the rest", function()
+    setfenv(1, environment)
+    for itemID = 500, 619 do
+      AddItem(tostring(itemID), { lastSeen = NOW - DAY })
+    end
+    OpenDatabaseTab()
+    harness.RunTimers()
+    _G.ArbitrageWindow.Tabs[1]:Click()
+    local requested = #harness.requestedItemIDs
+    harness.RunAllTimers()
+    assert.are.equal(requested, #harness.requestedItemIDs)
+
+    _G.ArbitrageWindow.Tabs[2]:Click()
+    harness.RunAllTimers()
+    local seen = {}
+    for _, itemID in ipairs(harness.requestedItemIDs) do
+      seen[itemID] = true
+    end
+    for itemID = 500, 619 do
+      assert.is_true(seen[itemID] == true, "asks for " .. itemID)
+    end
+  end)
+
+  it("lets go of the old rows when the tab is hidden partway through a reread", function()
     setfenv(1, environment)
     OpenDatabaseTab()
     harness.RunAllTimers()
+    harness.marketValues["100"] = { value = 9000, scanCount = 7, isUncertain = false, reasons = {} }
     harness.ns.DatabaseIndex.Invalidate()
     _G.ArbitrageWindow.Tabs[1]:Click()
 
     harness.RunAllTimers()
-    assert.is_not_nil(harness.ns.DatabaseIndex.Peek(), "keeps the new rows, which are up to date")
-    assert.are.equal(0, #components.scrollBox.dataProvider.elements, "lets go of the old ones")
+    assert.is_nil(harness.ns.DatabaseIndex.Peek())
+    assert.are.equal(0, #components.scrollBox.dataProvider.elements)
 
     _G.ArbitrageWindow.Tabs[2]:Click()
+    harness.RunAllTimers()
     assert.are.same({ "100", "400", "200", "equip:300:12722" }, VisibleKeys())
+    assert.are.equal("90s 00c", harness.PlainMoney(FindRow("100").marketValue.text))
+  end)
+
+  it("keeps rows it has read when the tab hides while their gear stats are still to come", function()
+    setfenv(1, environment)
+    OpenDatabaseTab()
+    repeat
+      harness.RunTimers()
+    until harness.ns.DatabaseIndex.Get().rows
+    _G.ArbitrageWindow.Tabs[1]:Click()
+    harness.RunAllTimers()
+
+    _G.ArbitrageWindow.Tabs[2]:Click()
+    assert.are.same({ "100", "400", "200", "equip:300:12722" }, VisibleKeys(), "shows them at once")
+    harness.itemStats["item:300::::::::1:1485:::1:12722"] = { ITEM_MOD_STRENGTH_SHORT = 5 }
+    harness.RunAllTimers()
+    assert.is_true(harness.ns.DatabaseIndex.Get().facets.stats.ITEM_MOD_STRENGTH_SHORT)
   end)
 
   describe("when a vendor's prices or a character's recipes change", function()
