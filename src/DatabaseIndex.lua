@@ -209,14 +209,15 @@ end
 ---@param itemID number
 ---@param link string? nil for an item ID
 ---@param firstDay number the market value window's first day, for units listed
+---@param now number
 ---@return ArbitrageDatabaseRow?
-local function BuildRow(dbKey, itemID, link, firstDay)
+local function BuildRow(dbKey, itemID, link, firstDay, now)
   local item = ns.Database.Get(dbKey)
   if item == nil then
     return nil
   end
 
-  local market = ns.RollingMarketValue.Get({ dbKey })
+  local marketValue, marketIsUncertain = ns.RollingMarketValue.ValueOf(item, now)
   local craftCost, craftCostIsUnknown, craftCostIsUncertain = CraftFields(itemID)
   local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
   local isEquippable = equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE"
@@ -231,8 +232,8 @@ local function BuildRow(dbKey, itemID, link, firstDay)
     subClassID,
     -- Robes and chest pieces share the name Chest, so filtering by name groups them.
     isEquippable and _G[equipLoc] or nil,
-    market and market.value,
-    market and market.isUncertain or nil,
+    marketValue,
+    marketIsUncertain or nil,
     ns.Database.GetLatestBuyout(dbKey),
     craftCost,
     craftCostIsUnknown,
@@ -338,12 +339,12 @@ local function BuildRows()
   local hasVariants
   keys, hasVariants = IdentityOrder(keys)
 
-  local firstDay = ns.Database.GetFirstDay()
+  local firstDay, now = ns.Database.GetFirstDay(), time()
   for _, dbKey in ipairs(keys) do
     local itemID, link = ns.Keys.ToLink(dbKey)
     -- An item ID's link is its item ID, so only variants keep one.
     local isVariant = tonumber(dbKey) == nil
-    local row = itemID and not hasVariants[dbKey] and BuildRow(dbKey, itemID, isVariant and link or nil, firstDay)
+    local row = itemID and not hasVariants[dbKey] and BuildRow(dbKey, itemID, isVariant and link or nil, firstDay, now)
     if row then
       built[#built + 1] = row
       if row[Field.craftCost] or row[Field.craftCostIsUnknown] then

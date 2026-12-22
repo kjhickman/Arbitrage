@@ -107,6 +107,29 @@ describe("RollingMarketValue", function()
     assert.is_nil(ns.RollingMarketValue.Get({ "outside" }))
   end)
 
+  it("gives rows a history's value and whether it's uncertain, for the reasons a tooltip lists", function()
+    setfenv(1, environment)
+    for day = 0, 2 do
+      SaveScan({ steady = 200, swing = day == 1 and 600 or 200 }, now - day * DAY)
+      SaveScan({ stale = 200 }, now - (day + 4) * DAY)
+    end
+    SaveScan({ old = 50 }, 6 * DAY - 60)
+
+    local function ValueOf(key)
+      return { ns.RollingMarketValue.ValueOf(assert(ns.Database.Get(key)), now) }
+    end
+    assert.are.same({ 200, false }, ValueOf("steady"))
+    assert.are.same({ 200, true }, ValueOf("stale"))
+    assert.are.same({ 167, true }, ValueOf("item"), "has two days of scans")
+    -- Day weights of 1, 0.707, and 0.5 average 200, 600, and 200 to 328.
+    assert.are.same({ 328, true }, ValueOf("swing"))
+    assert.is_nil(ValueOf("old")[1])
+    for _, key in ipairs({ "steady", "stale", "item", "swing" }) do
+      local market = assert(ns.RollingMarketValue.Get({ key }))
+      assert.are.same({ market.value, #market.reasons > 0 }, ValueOf(key), key)
+    end
+  end)
+
   it("reports when a generic fallback key supplies the market value", function()
     setfenv(1, environment)
     local result = assert(ns.RollingMarketValue.Get({ "missing", "item" }))
