@@ -66,6 +66,7 @@ describe("Crafting", function()
     unlearnedRecipes = {}
     ns.RecipeBook = {
       GetRecipes = GetRecipes,
+      GetMaterialRecipes = GetRecipes,
       GetUnlearnedRecipes = function(itemID)
         return unlearnedRecipes[itemID] or {}
       end,

@@ -312,7 +312,7 @@ describe("DatabasePanel", function()
     local explanations = {
       ["Typical"] = "The item's usual price over the last 14 days.",
       ["Current"] = "The item's cheapest listing price in the latest scan.",
-      ["Typical Craft Cost"] = "Cheapest way to make one item at Typical prices, including vendors and intermediate crafts.",
+      ["Typical Craft Cost"] = "Cheapest way to make one item at Typical prices, including vendors and intermediate crafts. Materials made on a cooldown, such as Mooncloth, count at the price to buy them.",
       ["Last Seen"] = "When a scan last listed this item. Scans older than 30 days are discarded.",
     }
     assert(components.headers.Item, "creates the item header")

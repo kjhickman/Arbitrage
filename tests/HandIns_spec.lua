@@ -14,11 +14,10 @@ describe("HandIns", function()
     setfenv(1, environment)
     ns = {}
     recipes, typical, typicalReasons, current = {}, {}, {}, {}
-    ns.RecipeBook = {
-      GetRecipes = function(itemID)
-        return recipes[itemID] or {}
-      end,
-    }
+    local function GetRecipes(itemID)
+      return recipes[itemID] or {}
+    end
+    ns.RecipeBook = { GetRecipes = GetRecipes, GetMaterialRecipes = GetRecipes }
     ns.Database = {
       GetLatestBuyout = function(itemID)
         return current[tonumber(itemID)]

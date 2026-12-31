@@ -846,7 +846,8 @@ end
 
 -- After a refresh: makes or buys every material, and every item, as costs least at the prices
 -- unitPrice gives, and the Buyouts of anything it doesn't, as Buyout Craft Cost chooses. A material
--- more than one craft or item uses follows the first, crafts before items.
+-- more than one craft or item uses follows the first, crafts before items. One made only on a
+-- cooldown keeps the player's choice, since costs never choose to make it.
 ---@param unitPrice fun(itemID: number): number?
 function ns.ShoppingList.ChooseCheapest(unitPrice)
   local decided, changed = {}, false

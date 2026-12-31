@@ -50,13 +50,13 @@ ns.Terminology.current = {
 ---@type ArbitrageTerm
 ns.Terminology.typicalCraftCost = {
   label = "Typical Craft Cost",
-  definition = "Cheapest way to make one item at Typical prices, including vendors and intermediate crafts.",
+  definition = "Cheapest way to make one item at Typical prices, including vendors and intermediate crafts. Materials made on a cooldown, such as Mooncloth, count at the price to buy them.",
 }
 
 ---@type ArbitrageTerm
 ns.Terminology.currentCraftCost = {
   label = "Current Craft Cost",
-  definition = "Cheapest way to make one item at Current prices, including vendors and intermediate crafts.",
+  definition = "Cheapest way to make one item at Current prices, including vendors and intermediate crafts. Materials made on a cooldown, such as Mooncloth, count at the price to buy them.",
 }
 
 ---@type ArbitrageTerm

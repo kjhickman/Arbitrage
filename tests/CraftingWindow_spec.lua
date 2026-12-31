@@ -361,11 +361,10 @@ describe("CraftingWindow", function()
     setfenv(1, environment)
     recipes[1][1].outputQuantity = 2
     recipes[1][1].reagents = { { itemID = 700, quantity = 1 } }
-    ns.RecipeBook = {
-      GetRecipes = function()
-        return {}
-      end,
-    }
+    local function NoRecipes()
+      return {}
+    end
+    ns.RecipeBook = { GetRecipes = NoRecipes, GetMaterialRecipes = NoRecipes }
     ns.Database = {
       IsIgnoredItem = function()
         return false
