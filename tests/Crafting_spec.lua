@@ -333,3 +333,95 @@ describe("Crafting", function()
     assert(not plan.isUncertain, "does not inherit uncertainty from a rejected Auction House quote")
   end)
 end)
+
+describe("Materials made on a cooldown", function()
+  local BAG, MOONCLOTH, FELCLOTH = 14155, 14342, 14256
+  local BUCKLE, GOLD_BAR, GOLD_ORE, IRON_BAR = 900, 3577, 2776, 3575
+  local BAG_KEY, MOONCLOTH_KEY = "recipe:18445:14155:14342x1", "recipe:18560:14342:14256x2"
+
+  local environment
+  local ns, prices
+
+  local function Recipe(recipeKey, outputItemID, materialID, quantity)
+    return {
+      recipeKey = recipeKey,
+      outputItemID = outputItemID,
+      outputQuantity = 1,
+      reagents = { { itemID = materialID, quantity = quantity } },
+    }
+  end
+
+  before_each(function()
+    environment = NewEnvironment()
+    setfenv(1, environment)
+    prices = { [MOONCLOTH] = 400000, [FELCLOTH] = 15000, [GOLD_BAR] = 9000, [GOLD_ORE] = 5000, [IRON_BAR] = 1000 }
+    local recipes = {}
+    for _, recipe in ipairs({
+      Recipe(BAG_KEY, BAG, MOONCLOTH, 1),
+      Recipe(MOONCLOTH_KEY, MOONCLOTH, FELCLOTH, 2),
+      Recipe("recipe:1:900:3577x1", BUCKLE, GOLD_BAR, 1),
+      Recipe("recipe:3308:3577:2776x1", GOLD_BAR, GOLD_ORE, 1),
+      Recipe("recipe:11479:3577:3575x1", GOLD_BAR, IRON_BAR, 1),
+    }) do
+      recipes[recipe.recipeKey] = recipe
+    end
+    ARBITRAGE_RECIPES = {
+      __version = 1,
+      Realm = { characters = { Crafter = { professions = { All = { updatedAt = 1, recipes = recipes } } } } },
+    }
+    ns = {
+      Realm = {
+        GetName = function()
+          return "Realm"
+        end,
+      },
+      Database = {
+        GetLatestBuyout = function(itemID)
+          return prices[itemID]
+        end,
+        GetVendorPrice = function() end,
+      },
+      RollingMarketValue = {
+        Get = function(keys)
+          local price = prices[tonumber(keys[1])]
+          return price and { value = price, isUncertain = false, reasons = {} }
+        end,
+      },
+    }
+    for _, name in ipairs({ "RecipeParser", "RecipeBook", "CraftingPlanner", "Crafting" }) do
+      assert(loadfile("src/" .. name .. ".lua"), "loads " .. name .. ".lua")("Arbitrage", ns)
+    end
+    ns.RecipeBook.Init()
+  end)
+
+  it("cost what buying them does, however little making one would", function()
+    setfenv(1, environment)
+    assert.are.equal(400000, ns.Crafting.GetCostForItemID(BAG).cost)
+    assert.are.equal(400000, ns.Crafting.GetScanCostForItemID(BAG).cost)
+    assert.are.equal(1, ns.Crafting.GetCostForItemID(BAG).leaves[MOONCLOTH].quantity)
+  end)
+
+  it("leave a craft's cost unknown when nothing prices them", function()
+    setfenv(1, environment)
+    prices[MOONCLOTH] = nil
+    assert.are.same({ isUnknown = true }, ns.Crafting.GetCostForItemID(BAG))
+  end)
+
+  it("still cost their own materials when they're the craft", function()
+    setfenv(1, environment)
+    assert.are.equal(30000, ns.Crafting.GetCostForItemID(MOONCLOTH).cost)
+  end)
+
+  it("are still made by a recipe without a cooldown", function()
+    setfenv(1, environment)
+    -- Smelting gold ore costs more than transmuting iron, but can be done again at once.
+    assert.are.equal(5000, ns.Crafting.GetCostForItemID(BUCKLE).cost)
+  end)
+
+  it("are bought for the shopping list unless the player chooses to make them", function()
+    setfenv(1, environment)
+    local bag = ns.RecipeBook.GetRecipes(BAG)[1]
+    assert.are.same({}, ns.Crafting.GetChoices(bag, true))
+    assert.is_nil(ns.Crafting.GetItemChoices(MOONCLOTH))
+  end)
+end)
