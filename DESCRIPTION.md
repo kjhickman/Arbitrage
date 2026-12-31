@@ -5,7 +5,7 @@ Find out which of your crafts make gold on World of Warcraft: Forever, and how m
 Arbitrage scans the Auction House and ranks every recipe your characters know by profit, after the Auction House cut.
 
 - One list covers all your characters on the realm. It shows who can make each craft and whether to sell it to the Auction House or a vendor.
-- Craft costs follow the whole recipe tree. For each material, Arbitrage buys it, uses a vendor, or crafts it, whichever is cheapest.
+- Craft costs follow the whole recipe tree. For each material, Arbitrage buys it, uses a vendor, or crafts it, whichever is cheapest. Materials made on a cooldown, such as Mooncloth, count at the price to buy them.
 - Each craft shows two profits: Typical Profit, at the usual price over the last 14 days, and Current Profit, at the cheapest listings in your latest scan. Estimates based on thin data are marked in yellow.
 - With Disenchant Buddy 2.10.0 or later and a character with Enchanting, a craft can also sell by disenchanting it. When its materials are worth more than the item itself, its profits count them, and item tooltips show what disenchanting any item is worth.
 - Profits appear beside each recipe in your profession window, prices appear on item tooltips, and a searchable database holds every item you've priced.
