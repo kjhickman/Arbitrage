@@ -638,6 +638,7 @@ describe("Opportunities", function()
     ns.RecipeBook.GetRecipes = function(itemID)
       return itemID == 100 and { recipes[1] } or {}
     end
+    ns.RecipeBook.GetMaterialRecipes = ns.RecipeBook.GetRecipes
     ns.Database.GetVendorPrice = function() end
     ns.Database.GetLatestBuyout = function(itemID)
       return ({ [100] = 10000, [700] = 4000, [800] = 9000 })[itemID]
@@ -691,6 +692,7 @@ describe("Opportunities", function()
     ns.RecipeBook.GetRecipes = function(itemID)
       return itemID == 700 and recipes or {}
     end
+    ns.RecipeBook.GetMaterialRecipes = ns.RecipeBook.GetRecipes
     ns.Database.GetVendorPrice = function() end
     latestBuyouts = { [700] = 6000, [701] = 9000, [702] = 3000 }
     marketValues[700] = { value = 10000, isUncertain = false, reasons = {} }

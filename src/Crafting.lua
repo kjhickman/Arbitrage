@@ -44,11 +44,14 @@ local function CalculateCost(itemID, auctionPriceLookup, recipeKeys, rootRecipes
   end
 
   local function GetRecipes(craftItemID)
-    if craftItemID == itemID and rootRecipes then
+    if craftItemID ~= itemID then
+      return ns.RecipeBook.GetMaterialRecipes(craftItemID)
+    end
+    if rootRecipes then
       return rootRecipes
     end
     local recipes = ns.RecipeBook.GetRecipes(craftItemID)
-    if craftItemID ~= itemID or recipeKeys == nil then
+    if recipeKeys == nil then
       return recipes
     end
 
@@ -155,18 +158,20 @@ end
 
 -- Whether to make or buy the item itself at Buyout prices, or at unitPrice where it has one: its
 -- cheapest recipe's key with the choices beneath that recipe, or false to buy it. As with a
--- material, it's made only when that costs less. Nil when no character knows a recipe for it.
+-- material, it's made only when that costs less, and never with a recipe that has a cooldown. Nil
+-- when no character knows another recipe for it.
 ---@param itemID number
 ---@param unitPrice (fun(itemID: number): number?)? a price to use before the Buyout
 ---@return table<number, string|false>?
 function ns.Crafting.GetItemChoices(itemID, unitPrice)
-  local lookup = BuyoutLookup(unitPrice)
-  local plan = CalculateCost(itemID, lookup, nil, nil, true)
-  if plan == nil then
+  local recipes = ns.RecipeBook.GetMaterialRecipes(itemID)
+  if #recipes == 0 then
     return nil
   end
+  local lookup = BuyoutLookup(unitPrice)
+  local plan = CalculateCost(itemID, lookup, nil, recipes, true)
   local price = GetPurchasePrice(itemID, lookup)
-  if plan.isUnknown or (price and price.value <= plan.cost) then
+  if plan == nil or plan.isUnknown or (price and price.value <= plan.cost) then
     return { [itemID] = false }
   end
   ---@cast plan ArbitrageCraftingPlan

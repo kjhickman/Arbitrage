@@ -51,8 +51,37 @@ ns.RecipeBook.SKILL_UP_RANKS = { easy = 1, medium = 2, optimal = 3 }
 ---@field characters table<string, ArbitrageRecipeCharacter>
 
 local VERSION = 1
+
+-- Recipes that can't be made again until a cooldown ends, by recipe ID. The game reports only the
+-- time left on a cooldown that's running, so they come from the 1.60.2.71567 client's SpellCooldowns
+-- table. Most transmutes share one cooldown.
+---@type table<number, true>
+local COOLDOWN_RECIPES = {
+  [11479] = true, -- Transmute: Iron to Gold, 1 hour
+  [11480] = true, -- Transmute: Mithril to Truesilver, 1 hour
+  [17187] = true, -- Transmute: Arcanite, 47 hours
+  [17559] = true, -- Transmute: Air to Fire, 23 hours
+  [17560] = true, -- Transmute: Fire to Earth, 23 hours
+  [17561] = true, -- Transmute: Earth to Water, 23 hours
+  [17562] = true, -- Transmute: Water to Air, 23 hours
+  [17563] = true, -- Transmute: Undeath to Water, 23 hours
+  [17564] = true, -- Transmute: Water to Undeath, 23 hours
+  [17565] = true, -- Transmute: Life to Earth, 23 hours
+  [17566] = true, -- Transmute: Earth to Life, 23 hours
+  [18560] = true, -- Mooncloth, 95 hours
+  [22430] = true, -- Refined Scale of Onyxia, 2 hours
+  [25146] = true, -- Transmute: Elemental Fire, 10 minutes
+  [1302508] = true, -- Study, 1 hour
+  [1317279] = true, -- Transmute: Legionite, 47 hours
+  [1331340] = true, -- Transmute: Arcanite (Freelance Crafting), 47 hours
+  [1331357] = true, -- Transmute: Legionite (Freelance Crafting), 47 hours
+}
+
 ---@type table<string, ArbitrageStoredRecipe[]>
 local recipesByOutput = {}
+-- The known recipes without a cooldown, which are the ones a crafting cost makes materials with.
+---@type table<string, ArbitrageStoredRecipe[]>
+local materialRecipesByOutput = {}
 ---@type table<string, ArbitrageRecipeSource[]>
 local sourcesByOutput = {}
 -- Recipes no character has learned, and who could learn each, kept apart from the known ones so a
@@ -157,7 +186,7 @@ local function SourceLess(left, right)
 end
 
 local function RebuildIndex()
-  recipesByOutput, sourcesByOutput = {}, {}
+  recipesByOutput, materialRecipesByOutput, sourcesByOutput = {}, {}, {}
   unlearnedRecipesByOutput, unlearnedSourcesByOutput = {}, {}
   recipeIDsByOutput = {}
   local realm = GetRecipeRealm()
@@ -186,7 +215,16 @@ local function RebuildIndex()
     end
   end
 
+  ---@type ArbitrageLatestRecipes
+  local latestMaterialRecipes = {}
+  for recipeKey, latest in pairs(latestRecipes) do
+    if not COOLDOWN_RECIPES[ns.RecipeParser.GetRecipeID(recipeKey)] then
+      latestMaterialRecipes[recipeKey] = latest
+    end
+  end
+
   recipesByOutput = GroupByOutput(latestRecipes)
+  materialRecipesByOutput = GroupByOutput(latestMaterialRecipes)
   unlearnedRecipesByOutput = GroupByOutput(latestUnlearned)
   for _, sources in pairs(sourcesByOutput) do
     table.sort(sources, SourceLess)
@@ -379,6 +417,15 @@ end
 ---@return ArbitrageStoredRecipe[]
 function ns.RecipeBook.GetRecipes(itemID)
   return recipesByOutput[tostring(itemID)] or {}
+end
+
+-- The recipes a crafting cost can make the item with when it's a material. One with a cooldown is
+-- left out: it can't be repeated for each craft, and what it makes could be sold instead, so the
+-- material costs what buying it does.
+---@param itemID number
+---@return ArbitrageStoredRecipe[]
+function ns.RecipeBook.GetMaterialRecipes(itemID)
+  return materialRecipesByOutput[tostring(itemID)] or {}
 end
 
 -- Every recipe a character on this realm has seen in a profession window that makes the item,

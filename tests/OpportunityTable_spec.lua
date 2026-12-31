@@ -70,9 +70,9 @@ describe("OpportunityTable", function()
   it("explains every pricing column in a tooltip anchored to its header", function()
     setfenv(1, environment)
     local headerExplanations = {
-      ["Typical Craft Cost"] = "Cheapest way to make one item at Typical prices, including vendors and intermediate crafts.",
+      ["Typical Craft Cost"] = "Cheapest way to make one item at Typical prices, including vendors and intermediate crafts. Materials made on a cooldown, such as Mooncloth, count at the price to buy them.",
       ["Typical Profit"] = "Profit from crafting and selling an item at Typical prices, or to a vendor or by disenchanting it when that pays more. Accounts for the 5% Auction House cut.",
-      ["Current Craft Cost"] = "Cheapest way to make one item at Current prices, including vendors and intermediate crafts.",
+      ["Current Craft Cost"] = "Cheapest way to make one item at Current prices, including vendors and intermediate crafts. Materials made on a cooldown, such as Mooncloth, count at the price to buy them.",
       ["Current Profit"] = "Profit from crafting and selling an item at Current prices, or to a vendor or by disenchanting it when that pays more. Accounts for the 5% Auction House cut.",
     }
     for label, explanation in pairs(headerExplanations) do

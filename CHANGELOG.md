@@ -8,6 +8,7 @@
 - Stop reading prices for the Database tab while it's closed, and pick up where it left off when you return.
 - Read prices for the Database tab in about 15% less time.
 - Stop the Database tab from freezing for a moment as its rows appear.
+- Price materials made on a cooldown, such as Mooncloth and Arcanite Bars, at what they cost to buy instead of what they cost to make.
 
 ## v1.0.2
 
