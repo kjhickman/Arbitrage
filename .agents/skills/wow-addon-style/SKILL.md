@@ -46,7 +46,7 @@ end
 
 - Register window-scoped events when the window opens and unregister when it closes. Unregister one-shot events after they fire.
 - Use `EventUtil.ContinueOnAddOnLoaded(name, fn)` to wait for another addon (including Blizzard's load-on-demand UI), and `EventUtil.ContinueOnPlayerLogin(fn)` for login. They run at once if the moment has passed.
-- Init order: `ADDON_LOADED` for your addon (SavedVariables are readable), then `PLAYER_LOGIN` (once per login or reload), then `PLAYER_ENTERING_WORLD` (every loading screen).
+- Init order: `ADDON_LOADED` for your addon (SavedVariables are readable), then `PLAYER_LOGIN` (once per login or reload), then `PLAYER_ENTERING_WORLD` (every loading screen). Read player facts such as faction, name and level at `PLAYER_LOGIN` or later; on a cold login they can be nil before it.
 - Check an event's payload with `wow_api_event_search` before writing its handler.
 
 ## Frames and UI
@@ -58,6 +58,7 @@ end
 - Async item data goes through `Item:CreateFromItemID(id):ContinueOnItemLoad(fn)` (or `ContinueWithCancelOnItemLoad`, cancelled when the row is recycled), deduped per item.
 - Notifications between your own modules ("prices changed") go through one named event on a callback registry, not direct calls from data modules into UI modules. CallbackHandler-1.0 is plain Lua and runs under Busted unchanged; Blizzard's `CallbackRegistryMixin` is fine if specs don't need to run it.
 - Fields you add to frames you don't own carry your addon's prefix.
+- Never change the player's CVars as a side effect. A CVar write that changes what they see or how the game plays is an opt-in setting, off by default, that says what it changes and how to undo it.
 
 ## Data
 
@@ -71,7 +72,7 @@ end
 - Never assign to Blizzard globals, frames, or tables. Extend with `hooksecurefunc`, `frame:HookScript`, `TooltipDataProcessor.AddTooltipPostCall`, `Menu.ModifyMenu`, and `ScrollUtil.AddInitializedFrameCallback`.
 - Check `InCombatLockdown()` before touching protected frames or attributes, and defer to `PLAYER_REGEN_ENABLED`.
 - Purchases, posts and cancels on the Auction House must run from a click or key press handler.
-- On Mainline, combat, unit, aura and in-instance chat values can be secret. Don't do arithmetic, comparisons, `#`, or table keys with a value that might be secret; guard with `issecretvalue`.
+- On Mainline, combat, unit, aura and in-instance chat values can be secret. Don't do arithmetic, comparisons, `#`, or table keys with a value that might be secret; guard with `issecretvalue`. When a value is secret, skip the update and keep the last state rather than showing a wrong one.
 - Report errors through `geterrorhandler()` or `xpcall(fn, CallErrorHandler, ...)`. Never `pcall` and drop the error. `pcall` is right only when failure is an expected answer, such as registering an event the client may not have.
 
 ## Code style
@@ -83,6 +84,7 @@ end
 - Argument errors blame the caller: `error("Usage: Pricing.Get(itemID)", 2)`. Internal invariants use `assert`.
 - Prefer a clear local branch to a new abstraction unless the abstraction removes a real repeated decision, repeated lookup, or invalid state.
 - Every WoW global you use is listed in the luacheck config; new written globals get a per-file entry.
+- Call the current API. Don't keep a removed or deprecated function behind `if OldFunc then`: deprecated globals are Lua shims that load only while the player's `loadDeprecationFallbacks` CVar is on, so the guard quietly turns the feature off. Read the replacement's signature before switching to it, since arguments and returns change. Feature-test only for an API that a client you support really lacks.
 
 ## Refactoring
 
@@ -102,6 +104,7 @@ end
 - [ ] Events dispatch through a handler table; window events registered on open and unregistered on close.
 - [ ] New components are mixins with an `Init` that sets every field; recycled rows reset everything.
 - [ ] No writes to Blizzard tables or globals; hooks installed once; protected work checks combat lockdown.
+- [ ] No removed or deprecated API behind an `if` guard; no CVar written without the player opting in.
 - [ ] SavedVariables shape changes carry a version bump and a migration with a fixture spec.
 - [ ] Player-facing words come from the strings module.
 - [ ] Errors reach the error handler.

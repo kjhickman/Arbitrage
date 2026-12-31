@@ -33,7 +33,7 @@ end
 
 - Per-character SavedVariables live in each character's folder and can't be seen from another character.
 - One account-wide table keyed by realm and character name makes cross-character features possible (shared recipe books, alts' inventories). It's what AceDB's `realm` and `char` sections do.
-- Key realms and characters consistently, by one normalizing function. Forever realms and regions need the same care as Retail's connected realms.
+- Key realms and characters consistently, by one normalizing function. Forever realms and regions need the same care as Retail's connected realms. On Forever, a character's name can be First + Surname with a space (`"Ayk Kim"`), so never split names on spaces or assume one word (see the performance skill's `references/forever-facts.md`).
 
 ## Defaults
 

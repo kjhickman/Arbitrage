@@ -32,12 +32,15 @@ Primary references: warcraft.wiki.gg "Secure Execution and Tainting", "Secret Va
 - `InCombatLockdown()` turns true after `PLAYER_REGEN_DISABLED` fires and false before `PLAYER_REGEN_ENABLED`.
 - In combat you can't create secure frames, change their attributes, or `Show`, `Hide`, `SetPoint`, or resize protected frames and frames anchored to them.
 - Check, queue the work, and run it on `PLAYER_REGEN_ENABLED`.
+- `CheckInteractDistance` is reported to show Blizzard's blocked-action dialog in combat, even inside `pcall`. Check `InCombatLockdown()` before calling it.
+- If a protected frame is movable, stop any drag on `PLAYER_REGEN_DISABLED`, and in `OnDragStop` call `StopMovingOrSizing` only behind a moving flag and `InCombatLockdown()`. Plain frames can be dragged in combat.
 - Heavy background work should pause in combat too, since combat has stricter script limits.
 
 ## Restricted APIs
 
 - Some functions need a hardware event: they work only when called, directly or through your code, from a click or key press handler. On the Auction House that includes `C_AuctionHouse.StartCommoditiesPurchase`, `PlaceBid`, `PostItem`, `PostCommodity`, and `CancelAuction`. They can't be called from timers, events, or `/run`, and can't be looped: one action per click.
 - `C_AuctionHouse.SendSearchQuery` is limited to about 100 calls a minute.
+- Chat sends are restricted too: check `C_ChatInfo.InChatMessagingLockdown()` before `C_ChatInfo.SendChatMessage`.
 - Check a function's `HasRestrictions` and `SecretArguments` in the generated API docs (`wow_api_search` shows them) before automating it.
 
 ## Dialogs and dropdowns
@@ -69,6 +72,8 @@ Some APIs return secret values to tainted code. Addons can hold and display them
 - `C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)` and the `ADDON_RESTRICTION_STATE_CHANGED` event tell you when restrictions apply (combat, encounters, challenge mode, PvP matches, instances, chat).
 - Values that can be secret: combat, unit, aura and cooldown data; chat messages in instances; frame geometry anchored to something that received a secret. Passing a secret to a widget can make that widget's getters return secrets, and that spreads to frames anchored to it.
 - Market, item, and trade-skill APIs carry no secret annotations on Forever, so a crafting or auction addon rarely meets secrets. Guard anything that reads unit, combat or chat data.
+- `CHAT_MSG_ADDON` payloads are reported to be secret under chat restrictions, though the event docs don't mark them. `Ambiguate` is documented to accept secret arguments, so a secret sender gets through it without an error; check with `issecretvalue` before comparing a name or using it as a key.
+- When a value you'd show or act on is secret, skip the update and keep the last state. Treating "secret" as "missing" raises false alarms, such as a "buff missing" warning for a buff the player has.
 - Test by setting `addonCombatRestrictionsForced`, `addonEncounterRestrictionsForced`, `addonMapRestrictionsForced`, or `addonChatRestrictionsForced` to 1 (they reset on restart).
 
 ```lua

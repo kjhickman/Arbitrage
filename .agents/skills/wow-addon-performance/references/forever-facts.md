@@ -34,6 +34,25 @@ Checked 2026-12-02 against Forever client 1.60.1 (UI source synced 2026-11-20) u
 | In-combat "script ran too long" threshold: about 100–250 ms in past reports. | unverified | wowinterface t=45431; WoWUIBugs #395 | |
 | The collector is incremental; addons share one Lua state. WoW's pause and step settings are unknown. | verified (shared state) / unverified (settings) | warcraft.wiki.gg collectgarbage | |
 
+## API behavior and traps
+
+Most "reported" rows here come from wowaddons.gg's `agents.md` and its `wow-addon` skill, read 2026-12-02, which collect traps that hit Forever addons.
+
+| Fact | Status | Source | Re-check |
+|---|---|---|---|
+| Deprecated globals such as `SendChatMessage` and `RaidNotice_AddMessage` are Lua shims in the `Blizzard_Deprecated*` packages. Each file returns early unless the `loadDeprecationFallbacks` CVar is on, so `if SendChatMessage then` quietly does nothing for players who have it off. | verified | Blizzard_DeprecatedChatInfo/Deprecated_ChatInfo.lua:4–10; Blizzard_DeprecatedRaidWarning/Deprecated_RaidWarning.lua:4–10 (UI source synced 2026-09-22) | `wow_ui_grep "NAME\\s*="` with flavor `forever` |
+| Replacements change signatures: `RaidWarningUtil.AddMessage(textString, colorInfo, displayTime, messageType)` takes no frame, and `C_Spell.GetSpellInfo` returns one `SpellInfo` table. | verified | RaidWarningUtil.lua:28; `wow_api_search` | `wow_api_search` |
+| `Enum.BagIndex.Keyring` is `-1` and `Characterbanktab` is `-2`; Classic code that uses `-2` for the keyring reads a bank tab. | verified | `wow_api_type_search BagIndex` | same |
+| With regional unique names (`RegionalUniqueNamesEnabled()`), a character's name is First + Surname with a space (`"Ayk Kim"`). `UnitNameUnmodified("player")` gives the surname as its second return, though the docs name it `unitServer`. | reported | wowaddons.gg; Arbitrage `src/Realm.lua` | `/run print(UnitNameUnmodified("player"))` |
+| `UnitFactionGroup`, `UnitName` and `UnitLevel` for `"player"` can return nil at file load on a cold login. Whether `ADDON_LOADED` is late enough is unknown. | reported / unverified (`ADDON_LOADED`) | wowaddons.gg | print them at `ADDON_LOADED` after a full client restart |
+| `CheckInteractDistance` shows Blizzard's blocked-action dialog in combat, even inside `pcall`. | reported | wowaddons.gg | |
+| `C_ChatInfo.InChatMessagingLockdown()` exists and says whether chat restrictions apply. | verified | `wow_api_search` | `wow_api_search` |
+| `CHAT_MSG_ADDON` payloads can be secret, though the event docs carry no secret annotation. | reported | wowaddons.gg; `wow_api_event_search` | set `addonChatRestrictionsForced` to 1 |
+| `Ambiguate` accepts secret arguments (`secretArguments: AllowedWhenTainted`), so a secret name passes through without an error. What it returns then is unverified. | verified (annotation) | `wow_api_search Ambiguate` | |
+| `GetLootSourceInfo(slot)` returns alternating `guid, quantity` pairs; pack `{ GetLootSourceInfo(slot) }` and step by 2. The global exists but has no generated docs. | reported | wowaddons.gg | |
+| `C_TaxiMap.GetTaxiNodesForMap` reports undiscovered flight points as reachable; track discovery at `TAXIMAP_OPENED` with `NumTaxiNodes` and `TaxiNodeGetType`. | reported | wowaddons.gg | |
+| Turning on `nameplateShowFriends` hides the client's own 3D NPC names and `<roles>` up close, even with friendly nameplates at alpha 0. | reported | wowaddons.gg | |
+
 ## UI internals
 
 | Fact | Status | Source | Re-check |
@@ -74,6 +93,8 @@ Checked 2026-12-02 against Forever client 1.60.1 (UI source synced 2026-11-20) u
 | `wow_lua_lint` reports FrameXML Lua globals (`CreateScrollBoxListLinearView`, `CreateIndexRangeDataProvider`, `CreateDataProvider`, `HandleModifiedItemClick`) as unknown, though they exist. | verified | lint run vs `wow_ui_grep` |
 | `wow_lua_lint`'s `onupdate-string-alloc` fires on every `SetScript("OnUpdate", ...)` line, including `SetScript("OnUpdate", nil)`. | verified | lint run |
 | The `wow` MCP server's UI source can lag the live client; its answers carry a sync-age warning. | verified | `wow_api_stats`, `wow_data_status` |
+| `wow_api_search` and `wow_api_diff` read the C API docs, so they report deprecated Lua shims as absent (`wow_api_diff SendChatMessage`: NOT AVAILABLE on every client; `wow_api_search RaidNotice_AddMessage`: no match). Grep `Blizzard_Deprecated*` with `wow_ui_grep` to find what replaced a name. | verified | `wow_api_search` and `wow_api_diff` vs `wow_ui_grep`, 2026-12-02 |
+| `https://wowaddons.gg/forever-api?q=NAME` says whether a name is in Forever, deprecated (with its replacement) or absent; `https://wowaddons.gg/forever-api/NAME.md` gives the documented signature. A second opinion when the `wow` MCP server is stale; on 2026-12-02 it listed build 1.60.1.70959. | verified (`?q=SendChatMessage`) / reported (`.md` pages) | fetched 2026-12-02; wowaddons.gg `agents.md` |
 
 ## Adding a fact
 

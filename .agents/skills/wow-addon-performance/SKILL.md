@@ -81,7 +81,7 @@ Not worth a readability cost outside hot loops: `t[#t+1]` vs `table.insert`, `ip
 
 ## Tools
 
-- Before calling a game API, check it exists on the target client with the `wow` MCP server's `wow_api_search` or `wow_api_diff`. Check event payloads with `wow_api_event_search`.
+- Before calling a game API, check it exists on the target client with the `wow` MCP server's `wow_api_search` or `wow_api_diff`. Check event payloads with `wow_api_event_search`. Both API tools read the C API docs and report deprecated Lua shims as absent; `wow_ui_grep` the name in `Blizzard_Deprecated*` to find its replacement.
 - Run `wow_lua_lint` with the target flavor on changed files and triage its notes. Known false positives: `api/unknown` on FrameXML Lua globals such as `CreateScrollBoxListLinearView`, `CreateIndexRangeDataProvider`, and `CreateDataProvider` (confirm with `wow_ui_grep`), and `onupdate-string-alloc`, which fires on any `SetScript("OnUpdate", ...)` line, including the correct pattern of setting and clearing it around a drag. The linter has no other performance rules; this skill carries them.
 - Use `wow_ui_grep` and `wow_ui_read_file` to see how Blizzard's own UI does pooling, ScrollBox updates, and throttling.
 
