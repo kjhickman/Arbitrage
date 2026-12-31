@@ -46,7 +46,7 @@ end
 
 - Register window-scoped events when the window opens and unregister when it closes. Unregister one-shot events after they fire.
 - Use `EventUtil.ContinueOnAddOnLoaded(name, fn)` to wait for another addon (including Blizzard's load-on-demand UI), and `EventUtil.ContinueOnPlayerLogin(fn)` for login. They run at once if the moment has passed.
-- Init order: `ADDON_LOADED` for your addon (SavedVariables are readable), then `PLAYER_LOGIN` (once per login or reload), then `PLAYER_ENTERING_WORLD` (every loading screen). Read player facts such as faction, name and level at `PLAYER_LOGIN` or later; on a cold login they can be nil before it.
+- Init order: `ADDON_LOADED` for your addon (SavedVariables are readable), then `PLAYER_LOGIN` (once per login or reload), then `PLAYER_ENTERING_WORLD` (every loading screen). Don't read player facts such as faction, name and level at file scope, where a cold login is reported to return nil; read them in your `ADDON_LOADED` handler or later.
 - Check an event's payload with `wow_api_event_search` before writing its handler.
 
 ## Frames and UI
